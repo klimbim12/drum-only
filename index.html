@@ -94,6 +94,7 @@ dialog .row{display:flex;gap:10px;justify-content:flex-end;margin-top:16px}
 a.btn{display:inline-flex;align-items:center;text-decoration:none}
 a.btn.pri{background:var(--ink);color:var(--bg);border:1px solid var(--ink);font-weight:600;padding:0 18px;min-height:44px;border-radius:10px}
 dialog details{margin-top:10px;font-size:14px}dialog summary{cursor:pointer;color:var(--mute)}
+.thumbs.big{grid-template-columns:minmax(0,1fr);max-width:1000px}
 .grp{font-size:14px;font-weight:600;color:var(--mute)}
 .toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 18px;border-radius:10px;z-index:60;font-size:15px;max-width:90vw}
 @media(max-width:700px){.hero{grid-template-columns:1fr}.how{grid-template-columns:1fr}.tools{top:0;position:static}h2{font-size:24px}}
@@ -191,7 +192,7 @@ dialog details{margin-top:10px;font-size:14px}dialog summary{cursor:pointer;colo
 
   <section id="v2" class="hide">
     <h2>찾은 줄을 확인하세요</h2>
-    <p class="lead">보표를 누를 때마다 역할이 바뀝니다. 빨강은 음표·오선을 지우고 아래에서 고른 글자만 남기고, 파랑은 그대로 남기고, 회색은 줄 전체를 뺍니다.</p>
+    <p class="lead"><b>점선(⇕)을 끌어서</b> 노래 줄과 드럼 줄의 경계를 옮길 수 있어요. 2절 가사가 드럼 쪽(파랑)으로 넘어갔으면 점선을 가사 아래로 내리세요. 점선을 두 번 누르면 자동 위치로 돌아가요.<br>보표를 누를 때마다 역할이 바뀝니다. 빨강은 음표·오선을 지우고 아래에서 고른 글자만 남기고, 파랑은 그대로 남기고, 회색은 줄 전체를 뺍니다.</p>
     <div class="bar">
       <div class="legend"><span><i style="background:#d2362b"></i>노래 줄 (글자만 남김)</span><span><i style="background:#1f5fbf"></i>드럼 줄 (그대로)</span><span><i style="background:#8a8d94"></i>빼기</span></div>
     </div>
@@ -205,6 +206,7 @@ dialog details{margin-top:10px;font-size:14px}dialog summary{cursor:pointer;colo
     <div class="bar">
       <label><input type="checkbox" id="keepTitle" checked> 첫 페이지 제목 남기기</label>
       <label><input type="checkbox" id="dropFoot" checked> 다른 페이지 머리말·꼬리말 빼기</label>
+      <button id="bigView" type="button">크게 보기</button>
       <button id="aiRoles" class="aib">AI로 줄 확인</button>
       <button class="pri" id="build">정리해서 미리보기</button>
       <button id="restart">모두 지우고 다른 PDF</button>
@@ -461,6 +463,8 @@ function computeBounds(p){
   }
   const last = st[st.length-1];
   b.push(edgeBoundary(g, W, H, last.bot + 2.5*last.sp, 1, last.sp));
+  // 사용자가 손으로 옮긴 경계선이 있으면 그걸 씀
+  if (p.manual) for (const k in p.manual){ const v = p.manual[k]; if (k in b && Number.isFinite(v)) b[k] = v; }
   p.bounds = b; // 보표 i의 영역은 [b[i], b[i+1])
 }
 
@@ -674,6 +678,7 @@ async function saveProject(){
       opts: Object.assign(textOpts(), {lyricsBelow: $('lyricsBelow').checked, keepTitle: $('keepTitle').checked, dropFoot: $('dropFoot').checked, gap: +$('gap').value, margin: +$('margin').value}),
       pdf: origBytes ? await toDataURL(new Blob([origBytes], {type: 'application/pdf'})) : null,
       roles: pages.map(p => p.staves.map(s => s.role)),
+      manual: pages.map(p => p.manual || {}),
       blocks: []};
     for (const b of blocks){
       proj.blocks.push({kind: b.kind, unit: b.unit, del: b.del, sp: b.sp || null, page: b.page || null,
@@ -702,6 +707,7 @@ async function openProject(f){
     if (o.gap != null) $('gap').value = o.gap; if (o.margin != null) $('margin').value = o.margin;
     if (proj.pdf){
       await renderPdf(b64ToBytes(proj.pdf));
+      (proj.manual || []).forEach((m, i) => { if (pages[i] && m && typeof m === 'object'){ pages[i].manual = {}; for (const k in m) if (Number.isFinite(+m[k])) pages[i].manual[k] = +m[k]; } });
       (proj.roles || []).forEach((rs, i) => { const p = pages[i]; if (p) rs.forEach((r, k) => { if (p.staves[k] && ['vocal','drum','skip'].includes(r)) p.staves[k].role = r; }); });
     }
     busy('작업 내용 복원 중…');
@@ -731,17 +737,46 @@ function drawThumb(p, c){
     x.strokeStyle = COL[st.role]; x.lineWidth = 2;
     x.strokeRect(st.left*s - 3, (st.top - st.sp)*s, (st.right - st.left)*s + 6, (st.bot - st.top + 2*st.sp)*s);
   });
+  // 경계선(끌어서 옮길 수 있음)
+  p.bounds.forEach((by, k) => {
+    const y = by*s, man = p.manual && (k in p.manual);
+    x.save(); x.setLineDash([8, 5]); x.strokeStyle = man ? '#6b4bd6' : '#16181d'; x.lineWidth = 2;
+    x.beginPath(); x.moveTo(0, y); x.lineTo(c.width, y); x.stroke(); x.restore();
+    x.fillStyle = man ? '#6b4bd6' : '#16181d'; x.beginPath(); x.roundRect ? x.roundRect(c.width - 46, y - 9, 42, 18, 9) : x.rect(c.width - 46, y - 9, 42, 18); x.fill();
+    x.fillStyle = '#fff'; x.font = 'bold 12px sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('⇕', c.width - 25, y + 1);
+  });
+}
+// 경계선 k를 움직일 수 있는 범위: 위아래 보표의 오선을 넘지 않게
+function boundLimits(p, k){
+  const st = p.staves, lo = k > 0 ? st[k-1].bot + 2 : 0, hi = k < st.length ? st[k].top - 2 : p.H;
+  return [lo, hi];
 }
 function drawThumbs(){
   const box = $('thumbs'); box.innerHTML = '';
   pages.forEach(p => {
     const d = document.createElement('div'); d.className = 'thumb';
-    const c = document.createElement('canvas'); c.width = 520;
+    const c = document.createElement('canvas'); c.width = $('thumbs').classList.contains('big') ? 1100 : 520;
     const cap = document.createElement('small');
     const v = p.staves.filter(s => s.role === 'vocal').length, dr = p.staves.filter(s => s.role === 'drum').length;
     cap.textContent = `${p.n}쪽 · 노래 ${v}줄 · 드럼 ${dr}줄`;
     d.append(c, cap); box.appendChild(d); drawThumb(p, c);
+    // 경계선 끌기
+    let drag = -1, moved = false;
+    const yOf = e => { const r = c.getBoundingClientRect(); return (e.clientY - r.top) / r.height * p.H; };
+    const near = e => { const r = c.getBoundingClientRect(), tol = 10 / r.height * p.H, y = yOf(e);
+      let best = -1, bd = tol; p.bounds.forEach((by, k) => { const d = Math.abs(by - y); if (d <= bd){ bd = d; best = k; } }); return best; };
+    c.addEventListener('pointerdown', e => { const k = near(e); if (k < 0) return; drag = k; moved = false; c.setPointerCapture(e.pointerId); e.preventDefault(); });
+    c.addEventListener('pointermove', e => {
+      if (drag < 0){ c.style.cursor = near(e) >= 0 ? 'ns-resize' : 'pointer'; return; }
+      const [lo, hi] = boundLimits(p, drag); const y = Math.max(lo, Math.min(hi, Math.round(yOf(e))));
+      p.manual = p.manual || {}; p.manual[drag] = y; moved = true; drawThumb(p, c);
+    });
+    const endDrag = () => { if (drag >= 0 && moved) c.dataset.justDragged = '1'; drag = -1; };
+    c.addEventListener('pointerup', endDrag); c.addEventListener('pointercancel', endDrag);
+    c.addEventListener('dblclick', e => { const k = near(e); if (k >= 0 && p.manual && k in p.manual){ delete p.manual[k]; drawThumb(p, c); toast('경계선을 자동 위치로 되돌렸어요.'); } });
     c.addEventListener('click', e => {
+      if (c.dataset.justDragged){ delete c.dataset.justDragged; return; }
+      if (near(e) >= 0) return;
       const r = c.getBoundingClientRect(), y = (e.clientY - r.top) / r.height * p.H;
       const i = p.staves.findIndex((s, k) => y >= p.bounds[k] && y < p.bounds[k+1]);
       if (i < 0) return;
@@ -1223,6 +1258,7 @@ drop.addEventListener('dragleave', () => drop.classList.remove('over'));
 drop.addEventListener('drop', e => { e.preventDefault(); e.stopPropagation(); drop.classList.remove('over'); openFile(e.dataTransfer.files[0]); });
 drop.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); $('file').click(); } });
 $('build').addEventListener('click', build);
+$('bigView').addEventListener('click', () => { const t = $('thumbs'); t.classList.toggle('big'); $('bigView').textContent = t.classList.contains('big') ? '작게 보기' : '크게 보기'; drawThumbs(); });
 ['optNums','optChords','optLyrics','lyricsBelow','keepTitle','dropFoot'].forEach(k => {
   const v = LS.get('dro_' + k); if (v) $(k).checked = v === '1';
   $(k).addEventListener('change', () => LS.set('dro_' + k, $(k).checked ? '1' : '0'));
