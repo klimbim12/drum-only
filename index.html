@@ -307,7 +307,7 @@ function grayOf(ctx, W, H){
   for (let i = 0, j = 0; j < g.length; i += 4, j++){
     const r = d[i], gg = d[i+1], b = d[i+2];
     let l = (r*299 + gg*587 + b*114) / 1000;
-    if (b - r > 35 || r - b > 60) l = Math.max(l, 235);  // 색 있는 워터마크·표시는 잉크로 보지 않음
+    if (l > 110 && (b - r > 35 || r - b > 60)) l = Math.max(l, 235);  // 옅은 색 워터마크는 잉크로 보지 않음 (진한 색 글자는 잉크)
     g[j] = l;
   }
   return g;
@@ -395,6 +395,59 @@ function edgeBoundary(g, W, H, from, dir, sp){
   return Math.max(0, Math.min(H, y));
 }
 
+// a~b 사이를 빈 줄로 나눈 잉크 띠들
+function inkBands(g, W, a, b){
+  a = Math.max(0, Math.round(a)); b = Math.round(b);
+  // 왼쪽 끝 보표 묶음선은 빼고 셈
+  const x0 = Math.round(W*0.03), rc = [];
+  for (let y = a; y < b; y++){ let c = 0; const o = y*W; for (let x = x0; x < W; x++) if (g[o+x] < DARK) c++; rc.push(c); }
+  const lim = Math.max(1, W*0.002), out = []; let s = -1;
+  for (let i = 0; i <= rc.length; i++){
+    if (i < rc.length && rc[i] > lim){ if (s < 0) s = i; }
+    else if (s >= 0){ out.push({y0: a + s, y1: a + i - 1}); s = -1; }
+  }
+  return out;
+}
+// 가사 줄처럼 보이는 띠인지: 글자 높이 정도, 가로로 넓게 퍼진 여러 글자
+function lyricLike(g, W, band, sp){
+  const h = band.y1 - band.y0 + 1;
+  if (h < 0.8*sp || h > 2.4*sp) return false;
+  const x0 = Math.round(W*0.03), occ = new Uint8Array(W);
+  for (let y = band.y0; y <= band.y1; y++){ const o = y*W; for (let x = x0; x < W; x++) if (g[o+x] < DARK) occ[x] = 1; }
+  // 글자 크기(0.4칸 이상) 덩어리만 셈 — 점·티끌은 제외
+  let segs = 0, minx = -1, maxx = -1, run = 0, gap = 99, start = -1;
+  const close = end => { if (start >= 0 && end - start + 1 >= 0.4*sp){ segs++; if (minx < 0) minx = start; maxx = end; } };
+  for (let x = x0; x < W; x++){
+    if (occ[x]){ if (gap >= 0.5*sp){ close(x - gap - 1); start = x; } gap = 0; }
+    else gap++;
+  }
+  close(W - 1 - gap);
+  return segs >= 6 && (maxx - minx) >= 0.3*W;
+}
+// 노래 줄 → 다음 줄 경계: 마지막 가사 줄(2절·3절 포함) 바로 아래에서 자름
+function lyricBoundary(g, W, a, b, sp){
+  const bands = inkBands(g, W, a, b);
+  for (let k = bands.length - 1; k >= 0; k--){
+    if (!lyricLike(g, W, bands[k], sp)){
+      // 가사 줄이 아래 드럼 기호(빔·Closed H.H)에 붙어 한 덩어리가 된 경우: 위쪽 글자 높이만큼에서 가장 옅은 줄로 잘라 봄
+      const B = bands[k], x0 = Math.round(W*0.03);
+      const lo = B.y0 + Math.round(0.8*sp), hi = Math.min(B.y1 - 2, B.y0 + Math.round(2.6*sp));
+      // 빔처럼 긴 가로 획이 처음 나오는 줄 바로 위까지만 가사로 봄
+      let beamRow = hi + 1;
+      for (let y = lo; y <= hi && beamRow > hi; y++){
+        const o = y*W; let run = 0;
+        for (let x = x0; x < W; x++){ if (g[o+x] < DARK){ if (++run > 3*sp){ beamRow = y; break; } } else run = 0; }
+      }
+      let best = -1, bc = 1e9;
+      for (let y = lo; y < beamRow; y++){ let c = 0; const o = y*W; for (let x = x0; x < W; x++) if (g[o+x] < DARK) c++; if (c <= bc){ bc = c; best = y; } }
+      if (best > 0 && lyricLike(g, W, {y0: B.y0, y1: best - 1}, sp)) return best;
+      continue;
+    }
+    const next = bands[k+1];
+    return next ? Math.round((bands[k].y1 + next.y0) / 2) : Math.round((bands[k].y1 + b) / 2);
+  }
+  return null;
+}
 function computeBounds(p){
   const {g, W, H, staves} = p;
   const st = staves;
@@ -403,7 +456,8 @@ function computeBounds(p){
   b.push(edgeBoundary(g, W, H, st[0].top - 2.5*st[0].sp, -1, st[0].sp));
   for (let i = 0; i + 1 < st.length; i++){
     const pref = st[i].role === 'vocal' ? 'low' : st[i+1].role === 'vocal' ? 'high' : 'long';
-    b.push(boundaryBetween(g, W, st[i].bot + st[i].sp, st[i+1].top - st[i+1].sp, pref, st[i].sp));
+    const lb = pref === 'low' ? lyricBoundary(g, W, st[i].bot + st[i].sp, st[i+1].top - st[i+1].sp, st[i].sp) : null;
+    b.push(lb != null ? lb : boundaryBetween(g, W, st[i].bot + st[i].sp, st[i+1].top - st[i+1].sp, pref, st[i].sp));
   }
   const last = st[st.length-1];
   b.push(edgeBoundary(g, W, H, last.bot + 2.5*last.sp, 1, last.sp));
@@ -504,6 +558,7 @@ function eraseVocal(c, top, bot, sp, left, opt){
     if (h > 3.5*sp) return true;                                 // 글자보다 큰 기호
     if (w < 0.5*sp && h > 1.8*sp && cp.minx < left + 1.5*sp) return true; // 왼쪽 끝 세로줄(보표 묶음선) 조각
     if (w > 3*sp && h < 2.2*sp && cp.n / (w*h) < 0.25) return true; // 이음줄·붙임줄
+    if (w > 1.8*sp && h >= 0.25*sp && h < 0.9*sp && cp.n / (w*h) < 0.4) return true; // 가사 줄에 걸친 짧은 붙임줄(‿)
     if (cp.maxy < bandTop){                                       // 오선 위: 마디 번호(왼쪽 끝) 또는 코드
       const isNum = cp.maxx < left + 3*sp;
       if (isNum ? !opt.nums : !opt.chords) return true;
@@ -1211,7 +1266,7 @@ document.addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && e.ke
 try { if ('serviceWorker' in navigator && location.protocol === 'https:' && !/claude\.ai|claudeusercontent/.test(location.host)) navigator.serviceWorker.register('sw.js').catch(() => {}); } catch(e){}
 // 설치한 앱에서 PDF를 '이 앱으로 열기' 했을 때
 try { if ('launchQueue' in window) window.launchQueue.setConsumer(async lp => { if (lp.files && lp.files.length) openFile(await lp.files[0].getFile()); }); } catch(e){}
-window.__app = {drumGeom, openFile, build, get pages(){ return pages; }, get blocks(){ return blocks; }, get laid(){ return laid; }, savePdf};
+window.__app = {drumGeom, inkBands, lyricLike, openFile, build, get pages(){ return pages; }, get blocks(){ return blocks; }, get laid(){ return laid; }, savePdf};
 }
 </script>
 </body>
