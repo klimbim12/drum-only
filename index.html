@@ -208,6 +208,7 @@ dialog details{margin-top:10px;font-size:14px}dialog summary{cursor:pointer;colo
       <label><input type="checkbox" id="dropFoot" checked> 다른 페이지 머리말·꼬리말 빼기</label>
       <button id="bigView" type="button">크게 보기</button>
       <button id="aiRoles" class="aib">AI로 줄 확인</button>
+      <label title="Claude에 로그인된 상태에서만 동작해요"><input type="checkbox" id="aiAuto" checked> PDF 열 때마다 AI가 자동 확인</label>
       <button class="pri" id="build">정리해서 미리보기</button>
       <button id="restart">모두 지우고 다른 PDF</button>
     </div>
@@ -368,10 +369,12 @@ function isTreble(g, W, H, s){
 function rowCounts(g, W, y0, y1){
   const r = []; for (let y = y0; y < y1; y++){ let c = 0; const o = y*W; for (let x = 0; x < W; x++) if (g[o+x] < DARK) c++; r.push(c); } return r;
 }
-function boundaryBetween(g, W, a, b, pref, sp){
+function boundaryBetween(g, W, a, b, pref, sp, xs){
   // a~b 사이 빈 구간 중: pref='low' 가장 아래(노래 줄 가사를 위쪽에 붙임), 'high' 가장 위, 그 외 가장 긴 것
   a = Math.round(a); b = Math.round(b); if (b <= a + 1) return Math.round((a+b)/2);
-  const rc = rowCounts(g, W, a, b), runs = [];
+  const x0 = Math.round(xs != null ? xs : 0), rc = [];
+  for (let y = a; y < b; y++){ let c = 0; const o = y*W; for (let x = x0; x < W; x++) if (g[o+x] < DARK) c++; rc.push(c); }
+  const runs = [];
   let s = -1;
   for (let i = 0; i <= rc.length; i++){
     if (i < rc.length && rc[i] <= Math.max(1, W*0.004)){ if (s < 0) s = i; }
@@ -385,23 +388,23 @@ function boundaryBetween(g, W, a, b, pref, sp){
   if (pick) return a + pick[0] + (pick[1] >> 1);
   let mi = 0; rc.forEach((v,i) => { if (v < rc[mi]) mi = i; }); return a + mi;
 }
-function edgeBoundary(g, W, H, from, dir, sp){
+function edgeBoundary(g, W, H, from, dir, sp, xs){
   // 보표에서 바깥으로 가며 3.5칸 이상 빈 줄을 만나면 그곳을 경계로
   const need = Math.round(3.5*sp), limit = Math.round(10*sp);
   let run = 0, y = Math.round(from);
   for (let step = 0; step < limit; step++, y += dir){
     if (y < 0) return 0; if (y >= H) return H;
-    if (countDark(g, W, 0, W-1, y, y, H) <= Math.max(1, W*0.004)){ if (++run >= need) return y - dir*Math.round(need/2); }
+    if (countDark(g, W, xs || 0, W-1, y, y, H) <= Math.max(1, W*0.004)){ if (++run >= need) return y - dir*Math.round(need/2); }
     else run = 0;
   }
   return Math.max(0, Math.min(H, y));
 }
 
 // a~b 사이를 빈 줄로 나눈 잉크 띠들
-function inkBands(g, W, a, b){
+function inkBands(g, W, a, b, xs){
   a = Math.max(0, Math.round(a)); b = Math.round(b);
-  // 왼쪽 끝 보표 묶음선은 빼고 셈
-  const x0 = Math.round(W*0.03), rc = [];
+  // 왼쪽 끝 보표 묶음선·연결 세로줄은 빼고 셈
+  const x0 = Math.round(xs != null ? xs : W*0.03), rc = [];
   for (let y = a; y < b; y++){ let c = 0; const o = y*W; for (let x = x0; x < W; x++) if (g[o+x] < DARK) c++; rc.push(c); }
   const lim = Math.max(1, W*0.002), out = []; let s = -1;
   for (let i = 0; i <= rc.length; i++){
@@ -411,10 +414,10 @@ function inkBands(g, W, a, b){
   return out;
 }
 // 가사 줄처럼 보이는 띠인지: 글자 높이 정도, 가로로 넓게 퍼진 여러 글자
-function lyricLike(g, W, band, sp){
+function lyricLike(g, W, band, sp, xs){
   const h = band.y1 - band.y0 + 1;
   if (h < 0.8*sp || h > 2.4*sp) return false;
-  const x0 = Math.round(W*0.03), occ = new Uint8Array(W);
+  const x0 = Math.round(xs != null ? xs : W*0.03), occ = new Uint8Array(W);
   for (let y = band.y0; y <= band.y1; y++){ const o = y*W; for (let x = x0; x < W; x++) if (g[o+x] < DARK) occ[x] = 1; }
   // 글자 크기(0.4칸 이상) 덩어리만 셈 — 점·티끌은 제외
   let segs = 0, minx = -1, maxx = -1, run = 0, gap = 99, start = -1;
@@ -424,15 +427,21 @@ function lyricLike(g, W, band, sp){
     else gap++;
   }
   close(W - 1 - gap);
-  return segs >= 6 && (maxx - minx) >= 0.3*W;
+  if (!(segs >= 6 && (maxx - minx) >= 0.3*W)) return false;
+  // 빔(두껍고 긴 가로 획)이 있으면 가사가 아님 — 가사의 연장선은 1~2줄 두께
+  let thick = 0;
+  for (let y = band.y0; y <= band.y1; y++){ const o = y*W; let run = 0, long = false;
+    for (let x = x0; x < W; x++){ if (g[o+x] < DARK){ if (++run > 3*sp){ long = true; break; } } else run = 0; }
+    if (long) thick++; }
+  return thick < 3;
 }
 // 노래 줄 → 다음 줄 경계: 마지막 가사 줄(2절·3절 포함) 바로 아래에서 자름
-function lyricBoundary(g, W, a, b, sp){
-  const bands = inkBands(g, W, a, b);
+function lyricBoundary(g, W, a, b, sp, xs){
+  const bands = inkBands(g, W, a, b, xs);
   for (let k = bands.length - 1; k >= 0; k--){
-    if (!lyricLike(g, W, bands[k], sp)){
+    if (!lyricLike(g, W, bands[k], sp, xs)){
       // 가사 줄이 아래 드럼 기호(빔·Closed H.H)에 붙어 한 덩어리가 된 경우: 위쪽 글자 높이만큼에서 가장 옅은 줄로 잘라 봄
-      const B = bands[k], x0 = Math.round(W*0.03);
+      const B = bands[k], x0 = Math.round(xs != null ? xs : W*0.03);
       const lo = B.y0 + Math.round(0.8*sp), hi = Math.min(B.y1 - 2, B.y0 + Math.round(2.6*sp));
       // 빔처럼 긴 가로 획이 처음 나오는 줄 바로 위까지만 가사로 봄
       let beamRow = hi + 1;
@@ -441,8 +450,10 @@ function lyricBoundary(g, W, a, b, sp){
         for (let x = x0; x < W; x++){ if (g[o+x] < DARK){ if (++run > 3*sp){ beamRow = y; break; } } else run = 0; }
       }
       let best = -1, bc = 1e9;
-      for (let y = lo; y < beamRow; y++){ let c = 0; const o = y*W; for (let x = x0; x < W; x++) if (g[o+x] < DARK) c++; if (c <= bc){ bc = c; best = y; } }
-      if (best > 0 && lyricLike(g, W, {y0: B.y0, y1: best - 1}, sp)) return best;
+      // 글자 높이(약 1.5칸) 안에서만 찾아야 가사 바로 밑의 드럼 악센트(>)·빔 끝이 가사 쪽으로 딸려 오지 않음
+      const hiTxt = Math.min(beamRow, B.y0 + Math.round(1.5*sp) + 1);
+      for (let y = lo; y < hiTxt; y++){ let c = 0; const o = y*W; for (let x = x0; x < W; x++) if (g[o+x] < DARK) c++; if (c <= bc){ bc = c; best = y; } }
+      if (best > 0 && lyricLike(g, W, {y0: B.y0, y1: best - 1}, sp, xs)) return best;
       continue;
     }
     const next = bands[k+1];
@@ -450,19 +461,56 @@ function lyricBoundary(g, W, a, b, sp){
   }
   return null;
 }
+// 노래 보표(sv) → 다음 보표(sd) 경계: 두 오선에 붙은 기호(음표·드럼 기호)를 빼고 남은 '떠 있는 글자'로 가사 줄을 찾음
+function lyricBoundaryFree(g, W, H, sv, sd){
+  const sp = sv.sp, xs = Math.round(Math.min(sv.left, sd.left) + 0.6*sp);
+  const R0 = Math.max(0, Math.floor(sv.top - 1)), R1 = Math.min(H - 1, Math.ceil(sd.bot + 1)), h = R1 - R0 + 1;
+  const sub = g.subarray(R0*W, (R1 + 1)*W);
+  const {lab, comps} = labelComps(sub, W, h);
+  const vt = sv.top - R0, vb = sv.bot - R0, dt = sd.top - R0, db = sd.bot - R0;
+  const free = comps.map(c => c.dark > 0 && c.minx >= xs && !(c.miny <= vb + 1 && c.maxy >= vt - 1) && !(c.miny <= db + 1 && c.maxy >= dt - 1));
+  const a = Math.ceil(vb + 0.5*sp), b = Math.floor(dt - 0.3*sp);
+  if (b - a < sp) return null;
+  const rows = [];
+  for (let y = a; y <= b; y++){ let c = 0; const o = y*W; for (let x = xs; x < W; x++){ const l = lab[o+x]; if (l >= 0 && free[l] && sub[o+x] < DARK) c++; } rows.push(c); }
+  // 글자 안의 작은 틈(받침 사이 등)은 이어 붙여 띠로 묶음
+  const bands = []; let s0 = -1, gap = 0;
+  for (let i = 0; i <= rows.length; i++){
+    if (i < rows.length && rows[i] > 0){ if (s0 < 0) s0 = i; gap = 0; }
+    else if (s0 >= 0){ gap++; if (gap > 0.25*sp || i === rows.length){ bands.push({y0: a + s0, y1: a + i - gap}); s0 = -1; gap = 0; } }
+  }
+  const isLyric = B => {
+    const hh = B.y1 - B.y0 + 1; if (hh < 0.6*sp || hh > 5*sp) return false;
+    const occ = new Uint8Array(W);
+    for (let y = B.y0; y <= B.y1; y++){ const o = y*W; for (let x = xs; x < W; x++){ const l = lab[o+x]; if (l >= 0 && free[l] && sub[o+x] < DARK) occ[x] = 1; } }
+    let segs = 0, minx = -1, maxx = -1, st = -1, gp = 99;
+    const close = e => { if (st >= 0 && e - st + 1 >= 0.4*sp){ segs++; if (minx < 0) minx = st; maxx = e; } };
+    for (let x = xs; x < W; x++){ if (occ[x]){ if (gp >= 0.5*sp){ close(x - gp - 1); st = x; } gp = 0; } else gp++; }
+    close(W - 1 - gp);
+    return segs >= 6 && (maxx - minx) >= 0.3*W;
+  };
+  let L = null; for (let k = bands.length - 1; k >= 0; k--) if (isLyric(bands[k])){ L = bands[k]; break; }
+  if (!L) return null;
+  // 가사 줄 아래로 처음 잉크(드럼 기호 등)가 나오는 줄까지의 가운데에서 자름
+  let next = L.y1 + 1;
+  for (let y = L.y1 + 1; y <= dt; y++){ let c = 0; const o = y*W; for (let x = xs; x < W; x++) if (sub[o+x] < DARK) c++; if (c > 0){ next = y; break; } next = y; }
+  return R0 + Math.round((L.y1 + 1 + next) / 2);
+}
 function computeBounds(p){
   const {g, W, H, staves} = p;
   const st = staves;
   const b = [];
   if (!st.length){ p.bounds = []; return; }
-  b.push(edgeBoundary(g, W, H, st[0].top - 2.5*st[0].sp, -1, st[0].sp));
+  b.push(edgeBoundary(g, W, H, st[0].top - 2.5*st[0].sp, -1, st[0].sp, st[0].left + 0.6*st[0].sp));
   for (let i = 0; i + 1 < st.length; i++){
     const pref = st[i].role === 'vocal' ? 'low' : st[i+1].role === 'vocal' ? 'high' : 'long';
-    const lb = pref === 'low' ? lyricBoundary(g, W, st[i].bot + st[i].sp, st[i+1].top - st[i+1].sp, st[i].sp) : null;
-    b.push(lb != null ? lb : boundaryBetween(g, W, st[i].bot + st[i].sp, st[i+1].top - st[i+1].sp, pref, st[i].sp));
+    const xs = Math.min(st[i].left, st[i+1].left) + 0.6*st[i].sp;   // 왼쪽 연결 세로줄 오른쪽부터 셈
+    let lb = pref === 'low' ? lyricBoundaryFree(g, W, p.H, st[i], st[i+1]) : null;
+    if (lb == null && pref === 'low') lb = lyricBoundary(g, W, st[i].bot + st[i].sp, st[i+1].top - st[i+1].sp, st[i].sp, xs);
+    b.push(lb != null ? lb : boundaryBetween(g, W, st[i].bot + st[i].sp, st[i+1].top - st[i+1].sp, pref, st[i].sp, xs));
   }
   const last = st[st.length-1];
-  b.push(edgeBoundary(g, W, H, last.bot + 2.5*last.sp, 1, last.sp));
+  b.push(edgeBoundary(g, W, H, last.bot + 2.5*last.sp, 1, last.sp, last.left + 0.6*last.sp));
   // 사용자가 손으로 옮긴 경계선이 있으면 그걸 씀
   if (p.manual) for (const k in p.manual){ const v = p.manual[k]; if (k in b && Number.isFinite(v)) b[k] = v; }
   p.bounds = b; // 보표 i의 영역은 [b[i], b[i+1])
@@ -476,6 +524,15 @@ function crop(p, y0, y1){
   return c;
 }
 
+// 드럼 보표 위아래로 삐져나온 왼쪽 연결 세로줄·묶음선 지우기 (보표 옆 'Drums' 글자는 유지)
+function clearStaffSides(c, top, bot, left, sp){
+  const W = c.width, H = c.height, ctx = c.getContext('2d', {willReadFrequently: true});
+  const x1 = Math.min(W, Math.round(left + 0.4*sp));
+  ctx.fillStyle = '#fff';
+  const a = Math.max(0, Math.round(top - 0.25*sp)), b = Math.min(H, Math.round(bot + 0.25*sp));
+  if (a > 0) ctx.fillRect(0, 0, x1, a);
+  if (b < H) ctx.fillRect(0, b, x1, H - b);
+}
 // 빈 줄 정리: 위아래는 pad만 남기고, 안쪽 빈 구간은 maxGap으로 줄임 (maxGap<0이면 안쪽 유지)
 function squeeze(c, pad, maxGap){
   const W = c.width, H = c.height, ctx = c.getContext('2d', {willReadFrequently:true});
@@ -632,6 +689,8 @@ async function openFile(f){
     busy(null);
     if (!all.length){ toast('오선을 찾지 못했어요. 악보 PDF가 맞는지 확인해 주세요.'); return; }
     drawThumbs(); show(2);
+    // Claude에 로그인돼 있으면 열 때마다 AI가 줄·가사 경계를 확인
+    if ($('aiAuto').checked){ const m = await aiMode(); if (m && m.kind === 'claude') aiRoles(true); }
   } catch (e){
     console.error(e); busy(null); toast('PDF를 열지 못했어요: ' + (e && e.message || e));
   }
@@ -800,7 +859,7 @@ async function build(){
     if (!p.staves.length){ if (!dropFoot) add(squeeze(crop(p, 0, p.H), Math.round(sp0), -1), 'other', unit++); continue; }
     const head = p.bounds[0], foot = p.bounds[p.bounds.length-1];
     if (head > 4 && (p.n === 1 ? keepTitle : !dropFoot)) add(squeeze(crop(p, 0, head), Math.round(sp0*0.6), Math.round(sp0*2)), 'header', unit++);
-    let prevVocal = false, pending = null;   // pending: 드럼 아래에 붙일 가사 블록
+    let prevVocal = false, pending = null;   // prevVocal: 지금 줄(시스템)의 단위 번호 / pending: 마지막 드럼 아래에 붙일 가사 블록
     const flush = () => { if (pending){ add(pending.canvas, 'lyrics', pending.unit, pending.extra); pending = null; } };
     const cut = (c, a, b) => { const o = document.createElement('canvas'); o.width = c.width; o.height = Math.max(1, b - a);
       o.getContext('2d', {willReadFrequently: true}).drawImage(c, 0, a, c.width, b - a, 0, 0, c.width, b - a); return o; };
@@ -824,10 +883,15 @@ async function build(){
       }
       const u = prevVocal !== false ? prevVocal : unit++;
       // AI가 원래 마디 번호를 읽을 수 있게 원본(노래 줄 포함) 축소본을 보관
-      const oy0 = (prevVocal !== false && i > 0) ? p.bounds[i-1] : y0, sc = 1100 / p.W;
+      const oy0 = (prevVocal !== false && i > 0 && p.staves[i-1].role === 'vocal') ? p.bounds[i-1] : y0, sc = 1100 / p.W;
       const orig = document.createElement('canvas'); orig.width = 1100; orig.height = Math.max(1, Math.round((y1 - oy0)*sc));
       orig.getContext('2d').drawImage(p.canvas, 0, oy0, p.W, y1 - oy0, 0, 0, orig.width, orig.height);
-      add(squeeze(crop(p, y0, y1), Math.round(s.sp*0.6), -1), 'drum', u, {orig});
+      const dc = crop(p, y0, y1);
+      clearStaffSides(dc, s.top - y0, s.bot - y0, s.left, s.sp);
+      add(squeeze(dc, Math.round(s.sp*0.6), -1), 'drum', u, {orig});
+      // 다음 보표도 드럼이면(예: 2x Only 줄) 같은 줄로 묶고 가사는 마지막 드럼 아래에
+      const nx = p.staves[i+1];
+      if (nx && nx.role === 'drum' && prevVocal !== false) return;
       flush();
       prevVocal = false;
     });
@@ -965,37 +1029,80 @@ async function needMode(){
 function aiBusy(msg){ busy(msg); $('stopAI').classList.toggle('hide', !msg); }
 
 // 1) 줄 역할 판단: 페이지마다 보표에 번호를 붙여 보여줌
-async function aiRoles(){
+// 노래 보표 아래에서 자를 수 있는 후보 줄(빈 줄들의 가운데)
+function cutCandidates(p, i){
+  const st = p.staves, sv = st[i], sd = st[i+1], g = p.g, W = p.W, sp = sv.sp;
+  const xs = Math.round(Math.min(sv.left, sd.left) + 0.6*sp), a = Math.ceil(sv.bot + 0.5*sp), b = Math.floor(sd.top - 0.3*sp);
+  const out = []; let s0 = -1;
+  for (let y = a; y <= b + 1; y++){
+    let c = 0; if (y <= b){ const o = y*W; for (let x = xs; x < W; x++) if (g[o+x] < DARK) c++; }
+    const empty = y <= b && c <= Math.max(1, W*0.002);
+    if (empty){ if (s0 < 0) s0 = y; } else if (s0 >= 0){ out.push(Math.round((s0 + y - 1) / 2)); s0 = -1; }
+  }
+  const cur = p.bounds[i+1];
+  if (!out.some(y => Math.abs(y - cur) < 3)) out.push(cur);
+  out.sort((u, v) => u - v);
+  // 너무 촘촘하면 솎아냄
+  const thin = []; out.forEach(y => { if (!thin.length || y - thin[thin.length-1] >= 0.5*sp) thin.push(y); });
+  return thin.slice(-8);
+}
+// 1) AI로 줄 확인: 보표 역할 + 노래 줄마다 '마지막 가사 줄 바로 아래' 자를 곳
+async function aiRoles(silent){
   const mode = await needMode(); if (!mode) return;
-  aiCtl = new AbortController(); let changed = 0;
+  aiCtl = new AbortController(); let changed = 0, moved = 0;
   try {
     for (const p of pages){
       if (!p.staves.length) continue;
-      aiBusy(`AI가 줄을 살펴보는 중… ${p.n} / ${pages.length}쪽`);
-      const sc = 1100 / p.W, c = document.createElement('canvas'); c.width = 1100 + 60; c.height = Math.round(p.H*sc);
-      const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(p.canvas, 60, 0, 1100, c.height);
+      aiBusy(`AI가 줄과 가사 위치를 살펴보는 중… ${p.n} / ${pages.length}쪽`);
+      computeBounds(p);
+      const sc = 1100 / p.W, L = 60, Rm = 70, c = document.createElement('canvas'); c.width = L + 1100 + Rm; c.height = Math.round(p.H*sc);
+      const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(p.canvas, L, 0, 1100, c.height);
       p.staves.forEach((s, i) => {
         const y = (s.top + s.bot) / 2 * sc;
-        x.strokeStyle = '#e00'; x.lineWidth = 2; x.strokeRect(60 + s.left*sc - 4, (s.top - 0.8*s.sp)*sc, (s.right - s.left)*sc + 8, (s.bot - s.top + 1.6*s.sp)*sc);
+        x.strokeStyle = '#e00'; x.lineWidth = 2; x.strokeRect(L + s.left*sc - 4, (s.top - 0.8*s.sp)*sc, (s.right - s.left)*sc + 8, (s.bot - s.top + 1.6*s.sp)*sc);
         x.fillStyle = '#e00'; x.beginPath(); x.arc(28, y, 18, 0, 7); x.fill();
         x.fillStyle = '#fff'; x.font = 'bold 20px sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(String(i+1), 28, y);
       });
-      const prompt = `This is one page of a drum score (Korean pop band sheet). Each 5-line staff is outlined in red and numbered in a red circle on the left (1 to ${p.staves.length}).
-For each numbered staff decide its role:
-- "vocal": the melody/vocal staff (treble clef, pitched notes, usually with lyrics below and chord names above)
-- "drum": the drum staff (percussion clef with two vertical bars, x note heads for cymbals/hi-hat)
-- "other": any other instrument staff (guitar, bass, piano, tab) that a drummer does not need
-Reply with JSON only: {"roles":{"1":"vocal","2":"drum"}}`;
+      // 후보 자르는 줄: 노래 보표(지금 표시 기준) 아래마다 A, B, C…
+      const cands = {}, COLS = ['#0a7d32', '#1f5fbf', '#b5179e', '#e07a00', '#0097a7', '#6b4bd6', '#8d6e00', '#c62828'];
+      p.staves.forEach((s, i) => {
+        if (s.role !== 'vocal' || !p.staves[i+1]) return;
+        const ys = cutCandidates(p, i); cands[i+1] = ys;
+        ys.forEach((yy, k) => {
+          const Y = yy*sc, col = COLS[k % COLS.length], tag = (i+1) + String.fromCharCode(65 + k);
+          x.save(); x.setLineDash([6, 4]); x.strokeStyle = col; x.lineWidth = 1.5; x.beginPath(); x.moveTo(L, Y); x.lineTo(L + 1100, Y); x.stroke(); x.restore();
+          x.fillStyle = col; x.fillRect(L + 1100 + 4, Y - 9, Rm - 8, 18);
+          x.fillStyle = '#fff'; x.font = 'bold 13px sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(tag, L + 1100 + Rm/2, Y + 1);
+        });
+      });
+      const vocals = Object.keys(cands);
+      const prompt = `This is one page of a Korean band drum score. Each 5-line staff is outlined in red and numbered in a red circle on the left (1 to ${p.staves.length}).
+Task 1 — for each numbered staff decide its role:
+- "vocal": melody/vocal staff (treble clef, pitched notes, lyrics under it, chord names above)
+- "drum": drum staff (percussion clef with two vertical bars, x note heads; there can be two drum staves in one system, e.g. "2x Only")
+- "other": any other instrument staff a drummer does not need
+Task 2 — under each vocal staff there are dashed candidate cut lines labelled on the right (e.g. ${vocals.length ? vocals[0] + 'A, ' + vocals[0] + 'B' : '1A, 1B'}…). The app will move EVERYTHING between the vocal staff and the chosen line (all lyric lines: 1st verse, 2nd verse, 3rd verse…) to below the drums, and everything under the chosen line stays with the drum staff (drum notes, accents, "Closed H.H", "<2x Only>" and similar drum instructions).
+For each vocal staff choose the label of the line that is directly BELOW its LAST lyric line and ABOVE any drum notation or drum instruction text. ${vocals.length ? 'Vocal staves with candidates: ' + vocals.join(', ') + '.' : ''}
+Reply with JSON only: {"roles":{"1":"vocal","2":"drum"},"cuts":{"1":"1C"}}`;
       const res = await askAI(mode, prompt, [await toPng(c)], aiCtl.signal);
-      const roles = res && res.roles || {};
+      const roles = res && res.roles || {}, cuts = res && res.cuts || {};
       p.staves.forEach((s, i) => {
         const r = String(roles[i+1] || roles[String(i+1)] || '').toLowerCase();
         const nr = r === 'vocal' ? 'vocal' : r === 'drum' ? 'drum' : r === 'other' ? 'skip' : s.role;
         if (nr !== s.role){ s.role = nr; changed++; }
       });
+      for (const key of Object.keys(cuts)){
+        const lab = String(cuts[key] || '').trim().toUpperCase(), m = lab.match(/^(\d+)([A-Z])$/);
+        if (!m) continue;
+        const si = +m[1], k = m[2].charCodeAt(0) - 65, ys = cands[si];
+        if (!ys || ys[k] == null || !p.staves[si-1] || p.staves[si-1].role !== 'vocal') continue;
+        p.manual = p.manual || {};
+        if (Math.abs((p.bounds[si] || 0) - ys[k]) > 1){ p.manual[si] = ys[k]; moved++; }
+      }
     }
     aiBusy(null); drawThumbs();
-    toast(changed ? `AI가 ${changed}줄의 역할을 바꿨어요. 확인해 주세요.` : 'AI도 지금 표시가 맞다고 봤어요.');
+    const msg = (changed || moved) ? `AI가 ${changed ? changed + '줄의 역할을 바꾸고 ' : ''}${moved ? moved + '곳의 가사 경계를 옮겼어요' : '확인했어요'}. 보라색 점선이 AI가 옮긴 곳이에요.` : 'AI도 지금 표시가 맞다고 봤어요.';
+    toast(msg);
   } catch (e){ aiBusy(null); drawThumbs(); const m = aiErr(e); if (m) toast(m); }
 }
 
@@ -1218,7 +1325,7 @@ $('instBtn2').addEventListener('click', installApp);
 setupDesktop();
 refreshAI();
 $('aiBtn').addEventListener('click', () => openSettings(false));
-$('aiRoles').addEventListener('click', aiRoles);
+$('aiRoles').addEventListener('click', () => aiRoles());
 $('aiClean').addEventListener('click', aiClean);
 $('stopAI').addEventListener('click', () => aiCtl && aiCtl.abort());
 
@@ -1259,7 +1366,7 @@ drop.addEventListener('drop', e => { e.preventDefault(); e.stopPropagation(); dr
 drop.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); $('file').click(); } });
 $('build').addEventListener('click', build);
 $('bigView').addEventListener('click', () => { const t = $('thumbs'); t.classList.toggle('big'); $('bigView').textContent = t.classList.contains('big') ? '작게 보기' : '크게 보기'; drawThumbs(); });
-['optNums','optChords','optLyrics','lyricsBelow','keepTitle','dropFoot'].forEach(k => {
+['optNums','optChords','optLyrics','lyricsBelow','keepTitle','dropFoot','aiAuto'].forEach(k => {
   const v = LS.get('dro_' + k); if (v) $(k).checked = v === '1';
   $(k).addEventListener('change', () => LS.set('dro_' + k, $(k).checked ? '1' : '0'));
 });
