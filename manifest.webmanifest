@@ -1,0 +1,17 @@
+{
+  "name": "드럼 악보만 남기기",
+  "short_name": "드럼만",
+  "description": "드럼 악보 PDF에서 노래 보표를 지우고 마디 번호·가사만 남겨 줄여 주는 앱",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f4f2ee",
+  "theme_color": "#16181d",
+  "lang": "ko",
+  "icons": [
+    {"src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png"},
+    {"src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png"},
+    {"src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"}
+  ],
+  "file_handlers": [{"action": "./", "accept": {"application/pdf": [".pdf"], "application/json": [".json"]}}]
+}
