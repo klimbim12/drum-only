@@ -105,7 +105,7 @@ dialog ul.log{margin:0;padding-left:18px;font-size:14px}dialog ul.log li{margin:
 </head>
 <body>
 <header>
-  <h1>드럼 악보만 남기기 <button id="verBtn" class="ver" type="button" title="업데이트 내역 보기">v1.6</button></h1>
+  <h1>드럼 악보만 남기기 <button id="verBtn" class="ver" type="button" title="업데이트 내역 보기">v1.7</button></h1>
   <div class="steps"><span id="s1" class="on">1 PDF 올리기</span><span id="s2">2 줄 확인</span><span id="s3">3 다듬고 저장</span></div>
   <div class="hbtn"><button id="instBtn" class="ai hide" title="Claude 데스크톱 앱에서 맥·윈도우 앱으로 설치">앱으로 설치</button><button id="newPdf" class="ai hide">새 PDF</button><button id="aiBtn" class="ai"><span id="aiState">AI 설정</span></button></div>
 </header>
@@ -125,6 +125,7 @@ dialog ul.log{margin:0;padding-left:18px;font-size:14px}dialog ul.log li{margin:
   <form method="dialog">
     <h3>업데이트 내역</h3>
     <ul class="log">
+      <li><b>v1.7</b> · 2026.11.30 — 코드를 빼도 진행 표시(To Coda, 1·2번 괄호와 번호, 코다 ⊕, D.S. al Coda 같은 긴 지시어)는 드럼 위에 남김</li>
       <li><b>v1.6</b> · 2026.11.30 — 노래+드럼 2줄(2x Only) 악보 지원, 1·2절 가사 모두 마지막 드럼 아래로, AI가 가사 경계까지 확인(PDF 열 때 자동), 경계선 끌어서 옮기기</li>
       <li><b>v1.5</b> — Claude 로그인으로 AI 사용, 맥·윈도우 앱으로 설치, AI 마디 번호 정리</li>
       <li><b>v1.4</b> — 가사를 드럼 아래로, PDF 열기 안정화</li>
@@ -627,10 +628,12 @@ function eraseVocal(c, top, bot, sp, left, opt){
   const g = grayOf(ctx, W, H);
   const {lab, comps} = labelComps(g, W, H);
   const bandTop = top - 0.6*sp, bandBot = bot + 0.6*sp;
-  const kill = comps.map(cp => {
+  const nav = opt.chords ? new Set() : navMarks(g, W, H, lab, comps, bandTop, left, sp);
+  const kill = comps.map((cp, i) => {
     const w = cp.maxx - cp.minx + 1, h = cp.maxy - cp.miny + 1;
     if (cp.dark === 0) return true;                               // 흐린 찌꺼기
     if (cp.maxy >= bandTop && cp.miny <= bandBot) return true;   // 오선 띠에 걸침
+    if (nav.has(i)) return false;                                 // 진행 표시(To Coda·D.S.·1·2번 괄호·코다 기호)는 코드를 빼도 남김
     if (cp.miny >= top - 1.2*sp && cp.maxy <= bot + 1.5*sp && cp.minx > left + 0.3*sp) return true; // 오선 바로 곁의 조각(점·붙임줄 끝)
     if (h > 3.5*sp) return true;                                 // 글자보다 큰 기호
     if (w < 0.5*sp && h > 1.8*sp && cp.minx < left + 1.5*sp) return true; // 왼쪽 끝 세로줄(보표 묶음선) 조각
@@ -646,6 +649,55 @@ function eraseVocal(c, top, bot, sp, left, opt){
   whiten(ctx, W, H, g, lab, kill, Math.round(sp*0.2));
 }
 
+// ⊕ 모양인지: 가운데(십자) + 위·아래·왼쪽·오른쪽 가운데(원과 십자 끝)에 모두 잉크가 있음 — C·D·G·A 같은 글자는 하나 이상 비어 있음
+function codaShape(lab, W, cp, id){
+  const cx = (cp.minx + cp.maxx) >> 1, cy = (cp.miny + cp.maxy) >> 1, rx = Math.max(1, Math.round((cp.maxx - cp.minx) * 0.08)), ry = Math.max(1, Math.round((cp.maxy - cp.miny) * 0.08));
+  const hit = (x, y) => { for (let dy = -ry; dy <= ry; dy++) for (let dx = -rx; dx <= rx; dx++){ const xx = x + dx, yy = y + dy; if (lab[yy*W + xx] === id) return true; } return false; };
+  const ins = Math.max(1, Math.round((cp.maxx - cp.minx) * 0.06)), insy = Math.max(1, Math.round((cp.maxy - cp.miny) * 0.06));
+  if (!(hit(cx, cy) && hit(cx, cp.miny + insy) && hit(cx, cp.maxy - insy) && hit(cp.minx + ins, cy) && hit(cp.maxx - ins, cy))) return false;
+  // 네 귀퉁이는 비어 있어야 함(동그라미) — B·E 같은 글자는 귀퉁이가 채워져 있음
+  const cw = Math.max(1, Math.round((cp.maxx - cp.minx) * 0.15)), ch = Math.max(1, Math.round((cp.maxy - cp.miny) * 0.15));
+  const empty = (x0, y0) => { for (let y = y0; y < y0 + ch; y++) for (let x = x0; x < x0 + cw; x++) if (lab[y*W + x] === id) return false; return true; };
+  return empty(cp.minx, cp.miny) && empty(cp.maxx - cw + 1, cp.miny) && empty(cp.minx, cp.maxy - ch + 1) && empty(cp.maxx - cw + 1, cp.maxy - ch + 1);
+}
+// 오선 위의 진행 표시 찾기: 1·2번 괄호(볼타), To Coda·D.S. al Coda 같은 긴 글귀, 코다(⊕)·세뇨 기호
+function navMarks(g, W, H, lab, comps, bandTop, left, sp){
+  const keep = new Set();
+  // 덩어리마다 한 줄에서 가장 긴 가로 획
+  const run = new Int32Array(comps.length);
+  for (let y = 0; y < H; y++){ let prev = -1, r = 0; const o = y*W;
+    for (let x = 0; x < W; x++){ const l = lab[o+x]; if (l >= 0 && l === prev) r++; else { r = l >= 0 ? 1 : 0; prev = l; } if (l >= 0 && r > run[l]) run[l] = r; } }
+  const above = [], top = bandTop + 0.6*sp;
+  comps.forEach((cp, i) => {
+    if (cp.dark === 0 || cp.maxy >= bandTop) return;
+    if (cp.maxy < top - 6*sp) return;                             // 너무 높이 있는 건 페이지 제목·머리말
+    if (cp.maxx < left + 3*sp) return;                            // 마디 번호는 따로 처리
+    const w = cp.maxx - cp.minx + 1, h = cp.maxy - cp.miny + 1;
+    if (w > 3*sp && run[i] >= 0.85*w){ keep.add(i); return; }     // 볼타 괄호: 곧은 긴 가로선
+    if (h >= 1.2*sp && h <= 3*sp && w >= 1.0*sp && w <= 2.6*sp && w/h > 0.7 && w/h < 1.4 && codaShape(lab, W, cp, i)){ keep.add(i); return; } // 코다 기호(⊕)
+    above.push(i);
+  });
+  // 괄호의 세로 고리 바로 오른쪽, 가로선 아래의 번호("1." "2.")
+  [...keep].forEach(bi => { const B = comps[bi]; if (B.maxx - B.minx + 1 <= 3*sp) return;
+    const hooks = [];
+    for (let x = B.minx; x <= B.maxx; x++){ let n = 0; for (let y = B.miny; y <= B.maxy; y++) if (lab[y*W + x] === bi) n++; if (n >= 0.8*sp && (!hooks.length || x - hooks[hooks.length-1] > 2)) hooks.push(x); }
+    above.forEach(i => { const c = comps[i], cw = c.maxx - c.minx + 1, chh = c.maxy - c.miny + 1;
+      if (cw > 1.3*sp || chh > 1.6*sp) return;
+      if (c.miny < B.miny || c.maxy > B.miny + 2.2*sp) return;
+      if (hooks.some(hx => c.minx >= hx && c.maxx <= hx + 6*sp)) keep.add(i); }); });
+  // 글자를 낱말·글귀로 묶어 폭이 넓으면(To Coda, D.S. al Coda, Fine 등) 남김 — 코드는 대개 4.5칸보다 좁음
+  const rest = above.filter(i => !keep.has(i)).sort((a, b) => comps[a].minx - comps[b].minx);
+  const used = new Set();
+  for (const i of rest){
+    if (used.has(i)) continue;
+    const grp = [i]; used.add(i); let x1 = comps[i].maxx, y0 = comps[i].miny, y1 = comps[i].maxy, grew = true;
+    while (grew){ grew = false;
+      for (const j of rest){ if (used.has(j)) continue; const c = comps[j];
+        if (c.minx - x1 <= 0.9*sp && c.minx >= comps[grp[0]].minx && Math.min(y1, c.maxy) - Math.max(y0, c.miny) > 0.2*sp){ grp.push(j); used.add(j); x1 = Math.max(x1, c.maxx); y0 = Math.min(y0, c.miny); y1 = Math.max(y1, c.maxy); grew = true; } } }
+    if (x1 - comps[grp[0]].minx + 1 >= 4.5*sp && grp.length >= 4) grp.forEach(j => keep.add(j));
+  }
+  return keep;
+}
 // 남은 덩어리를 글자 단위 묶음으로 (AI에게 번호 붙여 보여줄 단위)
 function clusterize(c, sp){
   const W = c.width, H = c.height, ctx = c.getContext('2d', {willReadFrequently:true});
@@ -749,7 +801,7 @@ async function saveProject(){
   if (!origBytes && !blocks.length){ toast('저장할 작업이 없어요.'); return; }
   busy('프로젝트 저장 중…');
   try {
-    const proj = {app: 'drum-only', ver: 1, appVersion: '1.6', savedAt: new Date().toISOString(), fileName,
+    const proj = {app: 'drum-only', ver: 1, appVersion: '1.7', savedAt: new Date().toISOString(), fileName,
       opts: Object.assign(textOpts(), {lyricsBelow: $('lyricsBelow').checked, keepTitle: $('keepTitle').checked, dropFoot: $('dropFoot').checked, gap: +$('gap').value, margin: +$('margin').value}),
       pdf: origBytes ? await toDataURL(new Blob([origBytes], {type: 'application/pdf'})) : null,
       roles: pages.map(p => p.staves.map(s => s.role)),
@@ -1160,8 +1212,8 @@ async function aiClean(){
       }
       if (!imgs.length) continue;
       const o = textOpts();
-      const keepL = [o.nums && 'measure numbers', o.chords && 'chord symbols (e.g. G, D/F#, Em7, Dsus4, C/E, N.C.)', o.lyrics && 'lyrics (Korean or English syllables, the hyphens/dashes between lyric syllables, and lyric extender lines)', 'section/rehearsal labels and tempo/expression words'].filter(Boolean);
-      const dropL = [!o.nums && 'measure numbers', !o.chords && 'chord symbols (letters A-G with suffixes like m, 7, sus4, /F#, written above where the staff was)', !o.lyrics && 'lyrics'].filter(Boolean);
+      const keepL = ['navigation and structure marks (To Coda, Coda sign ⊕, Segno sign, D.S./D.C. al Coda/Fine, Fine, 1st/2nd ending brackets with their numbers "1." "2.", repeat counts, rehearsal letters)', o.nums && 'measure numbers', o.chords && 'chord symbols (e.g. G, D/F#, Em7, Dsus4, C/E, N.C.)', o.lyrics && 'lyrics (Korean or English syllables, the hyphens/dashes between lyric syllables, and lyric extender lines)', 'section/rehearsal labels and tempo/expression words'].filter(Boolean);
+      const dropL = [!o.nums && 'measure numbers', !o.chords && 'chord symbols (letters A-G with suffixes like m, 7, sus4, /F#, written above where the staff was) — but keep ending numbers like "1." "2." and Coda/Segno signs even if a chord is written right next to them', !o.lyrics && 'lyrics'].filter(Boolean);
       const prompt = `These ${imgs.length} images are strips from a Korean band score. The vocal staff (5 lines and its notes) has already been erased, so what should remain is only TEXT for a drummer: ${keepL.join(', ')}.
 Every remaining ink piece is outlined with a thin red box and has a blue number tag (ids 1–${id - 1}).
 Find the ids that are LEFTOVER MUSIC NOTATION rather than text: pieces of clefs, slurs/ties/arcs, note heads, stems, flags, beams, rests, augmentation dots, accidentals (#, b)${o.chords ? ' not part of a chord name' : ''}, ledger lines, key or time signature pieces, tuplet numbers, fermatas, random specks.${dropL.length ? `
