@@ -33,7 +33,8 @@ button.pri{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:
 button:disabled{opacity:.45;cursor:default}
 button:focus-visible,input:focus-visible,label:focus-within{outline:3px solid color-mix(in srgb,var(--acc) 55%,transparent);outline-offset:2px}
 #drop{display:grid;place-items:center;text-align:center;gap:10px;border:2px dashed var(--line);border-radius:18px;padding:clamp(28px,6vw,70px) 20px;background:var(--paper);cursor:pointer}
-#drop.on{border-color:var(--acc)}
+#drop{position:relative}#drop.on{border-color:var(--acc)}
+.fin{position:absolute;width:1px;height:1px;opacity:0;overflow:hidden;pointer-events:none}
 #drop svg{width:min(360px,80%);height:auto}
 #drop b{font-size:clamp(22px,3vw,30px);line-height:1.2}
 #drop span{color:var(--mute)}
@@ -106,7 +107,7 @@ a{color:inherit}
       </svg>
       <b>드럼 악보 PDF를 여기에 놓으세요</b>
       <span>또는 눌러서 고르기 · 악보는 이 화면 안에서만 처리돼요</span>
-      <input id="file" type="file" accept="application/pdf,.pdf" hidden>
+      <input id="file" type="file" accept="application/pdf,.pdf" class="fin">
     </label>
     <div class="opts">
       <label><input type="checkbox" id="optAI" checked> Claude로 한 번 더 분석 (보표 역할·도돌이표·1x/2x)</label>
@@ -178,7 +179,8 @@ a{color:inherit}
 <script>
 // ===== core: analysis + composition (no DOM UI here) =====
 const K = 3;               // raster px per pt
-const DARK = 110;          // gray threshold for "ink" (light watermarks stay out)
+const DARK = 160;          // gray threshold for "ink" (light watermarks stay out)
+const LINE = 215;          // staff lines: softer threshold (thin lines can render light on some screens)
 
 function makeRaster(gray, gw, gh) {
   return {
@@ -188,7 +190,7 @@ function makeRaster(gray, gw, gh) {
       const a = Math.max(0, Math.round(xa * K)), b = Math.min(gw, Math.round(xb * K));
       let n = 0, o = y * gw; for (let x = a; x < b; x++) if (gray[o + x] < DARK) n++; return n;
     },
-    rowInkPx(y, a, b) { let n = 0, o = y * gw; for (let x = a; x < b; x++) if (gray[o + x] < DARK) n++; return n; },
+    rowInkPx(y, a, b, t = DARK) { let n = 0, o = y * gw; for (let x = a; x < b; x++) if (gray[o + x] < t) n++; return n; },
     dark(x, y) { return gray[y * gw + x] < DARK; },
   };
 }
@@ -197,16 +199,17 @@ function makeRaster(gray, gw, gh) {
 function detectStaves(R, pageNo) {
   const { gw, gh } = R, thr = 0.35 * gw;
   const cand = [];
-  for (let y = 0; y < gh; y++) if (R.rowInkPx(y, 0, gw) > thr) cand.push(y);
+  for (let y = 0; y < gh; y++) if (R.rowInkPx(y, 0, gw, LINE) > thr) cand.push(y);
   const lines = [];
   for (let i = 0; i < cand.length;) {
     let j = i; while (j + 1 < cand.length && cand[j + 1] - cand[j] <= 1) j++;
     const y0 = cand[i], y1 = cand[j], yc = Math.round((y0 + y1) / 2);
     // longest run (gaps <= 2px) in centre row
     let best = [0, 0], st = -1, gap = 0, last = -1;
+    const lit = x => { for (let y = y0; y <= y1; y++) if (R.gray[y * gw + x] < LINE) return true; return false; };
     for (let x = 0; x < gw; x++) {
-      if (R.dark(x, yc)) { if (st < 0) st = x; last = x; gap = 0; }
-      else if (st >= 0 && ++gap > 2) { if (last - st > best[1] - best[0]) best = [st, last]; st = -1; gap = 0; }
+      if (lit(x)) { if (st < 0) st = x; last = x; gap = 0; }
+      else if (st >= 0 && ++gap > 3) { if (last - st > best[1] - best[0]) best = [st, last]; st = -1; gap = 0; }
     }
     if (st >= 0 && last - st > best[1] - best[0]) best = [st, last];
     if (best[1] - best[0] > 0.3 * gw && y1 - y0 < 4 * K) lines.push({ y: (y0 + y1 + 1) / 2 / K, x0: best[0] / K, x1: (best[1] + 1) / K });
@@ -319,6 +322,7 @@ async function analyzePage(pdfPage, pageNo) {
   const img = ctx.getImageData(0, 0, cv.width, cv.height).data;
   const gray = new Uint8Array(cv.width * cv.height);
   for (let i = 0, j = 0; i < gray.length; i++, j += 4) gray[i] = (img[j] * 299 + img[j + 1] * 587 + img[j + 2] * 114) / 1000;
+  if (globalThis.__lighten) for (let i = 0; i < gray.length; i++) gray[i] = 255 - (255 - gray[i]) * globalThis.__lighten;
   const R = makeRaster(gray, cv.width, cv.height);
   const texts = await readText(pdfPage, H);
   const staves = detectStaves(R, pageNo);
@@ -342,7 +346,11 @@ function guessRoles(pages) {
       if (clef && !label) st.role = 'melody';
     }
     if (sys.staves.length >= 2) sys.staves.forEach((st, i) => { if (!st.role) st.role = i === 0 ? 'melody' : 'drums'; });
-    else if (!s0.role) s0.role = s0.lyr.length ? 'melody' : 'drums';
+    else if (!s0.role) {
+      // 오선이 하나뿐인 줄: 이 악보가 음자리표를 글자로 갖고 있으면 그걸로만 판단 (드럼 줄을 노래 줄로 오해하지 않게)
+      const hasClefs = pages.some(Q => Q.texts.some(t => /^[&?]$/.test(t.str)));
+      s0.role = hasClefs ? 'drums' : (s0.lyr.length ? 'melody' : 'drums');
+    }
     for (const st of sys.staves) {
       st.pass = 'all';
       if (st.role !== 'drums') continue;
@@ -760,10 +768,14 @@ function chordMasks(P, a, b, xa, xb) {
 
 </script>
 <script type="module">
+// 사파리·아이패드도 되도록 legacy(호환) 빌드를 먼저
 const PDFJS_SRC = [
-  ['https://cdn.jsdelivr.net/npm/pdfjs-dist@6.2.108/build/pdf.min.mjs', 'https://cdn.jsdelivr.net/npm/pdfjs-dist@6.2.108/build/pdf.worker.min.mjs'],
+  ['https://cdn.jsdelivr.net/npm/pdfjs-dist@6.2.108/legacy/build/pdf.min.mjs', 'https://cdn.jsdelivr.net/npm/pdfjs-dist@6.2.108/legacy/build/pdf.worker.min.mjs'],
   ['https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/legacy/build/pdf.min.mjs', 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/legacy/build/pdf.worker.min.mjs'],
+  ['https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/legacy/build/pdf.min.js', 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/legacy/build/pdf.worker.min.js'],
 ];
+const loadScript = url => new Promise((res, rej) => { const s = document.createElement('script'); s.src = url; s.onload = res; s.onerror = () => rej(new Error('불러오기 실패')); document.head.appendChild(s); });
+const timeout = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('시간 초과')), ms))]);
 const $ = id => document.getElementById(id);
 const st = { bytes: null, name: '', doc: null, pages: [], all: [], struct: { repeats: [], endings: [] }, out: {} };
 let pdfjs = null, sample = null, downloads = null;
@@ -772,7 +784,13 @@ async function loadPdfjs() {
   if (pdfjs) return pdfjs;
   let last;
   for (const [lib, worker] of PDFJS_SRC) {
-    try { const L = await import(lib); globalThis.pdfjsWorker = await import(worker); pdfjs = L; return L; }
+    try {
+      let L;
+      if (lib.endsWith('.js')) { await timeout(loadScript(lib), 25000); L = window.pdfjsLib; await timeout(loadScript(worker), 25000); }
+      else { L = await timeout(import(lib), 25000); globalThis.pdfjsWorker = await timeout(import(worker), 25000); }
+      if (!L || !L.getDocument) throw new Error('pdf.js 비어 있음');
+      pdfjs = L; return L;
+    }
     catch (e) { last = e; }
   }
   throw new Error('PDF 읽기 도구를 불러오지 못했어요 (인터넷 연결 확인). ' + (last && last.message || ''));
@@ -812,12 +830,20 @@ function drawIcon() {
 
 // ---------- file in ----------
 const drop = $('drop');
-drop.addEventListener('click', e => { if (e.target.tagName !== 'INPUT') $('file').click(); });
 drop.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); $('file').click(); } });
 drop.addEventListener('dragover', e => { e.preventDefault(); drop.classList.add('on'); });
 drop.addEventListener('dragleave', () => drop.classList.remove('on'));
-drop.addEventListener('drop', e => { e.preventDefault(); drop.classList.remove('on'); const f = e.dataTransfer.files[0]; if (f) start(f); });
-$('file').addEventListener('change', e => { const f = e.target.files[0]; if (f) start(f); e.target.value = ''; });
+drop.addEventListener('drop', e => { e.preventDefault(); e.stopPropagation(); drop.classList.remove('on'); const f = e.dataTransfer.files[0]; if (f) start(f); });
+// 시작 화면 어디에 놓아도 받기
+document.addEventListener('dragover', e => { if ($('start').style.display !== 'none') e.preventDefault(); });
+document.addEventListener('drop', e => { if ($('start').style.display === 'none') return; e.preventDefault(); const f = e.dataTransfer && e.dataTransfer.files[0]; if (f) start(f); });
+// 예상 못한 오류도 화면에 보이게
+window.addEventListener('error', e => { if ($('err') && !$('err').textContent) $('err').textContent = '오류: ' + (e.message || e.error); });
+window.addEventListener('unhandledrejection', e => { if ($('err') && !$('err').textContent) $('err').textContent = '오류: ' + ((e.reason && e.reason.message) || e.reason); });
+let busyStart = false;
+const pick = e => { const f = e.target.files && e.target.files[0]; if (f && !busyStart) { busyStart = true; start(f).finally(() => { busyStart = false; e.target.value = ''; }); } };
+$('file').addEventListener('change', pick);
+$('file').addEventListener('input', pick);
 
 async function start(file) {
   $('err').textContent = '';
