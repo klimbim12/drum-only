@@ -1,0 +1,1796 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>드럼 악보만 남기기</title>
+<link rel="manifest" href="../manifest.webmanifest">
+<link rel="icon" type="image/png" href="../icons/icon-32.png">
+<link rel="apple-touch-icon" href="../icons/icon-180.png">
+<meta name="theme-color" content="#16181d">
+<script type="application/json" id="claude-artifacts-manifest">{"permissions": []}</script>
+<meta name="apple-mobile-web-app-title" content="드럼만">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: 작업대 같은 도구 — 차분하고 정확하게
+   IDEA: 연습실 보면대 위의 악보, 빨간 펜으로 지울 줄을 표시하는 손길
+   PICTURE: 두 줄 보표 중 위 줄에 빨간 줄이 그어지는 그림, 이후엔 실제 악보 미리보기가 주인공
+   COLOUR: 종이 흰색, 잉크 #16181d, 빨간 펜 #d2362b(지울 것), 파랑 #1f5fbf(드럼)
+   TYPE/LAYOUT: IBM Plex Sans KR, 상단 단계 표시줄 + 넓은 작업 영역 */
+:root{color-scheme:light dark;--bg:light-dark(#f4f2ee,#15161a);--paper:#fff;--ink:light-dark(#16181d,#ecebe8);--mute:light-dark(#63666e,#a3a5ab);--line:light-dark(#dcd8d0,#33353c);--red:#d2362b;--blue:#1f5fbf;--panel:light-dark(#fff,#1e2025)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "IBM Plex Sans KR",system-ui,sans-serif;overflow-x:clip}
+header{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:center;justify-content:space-between;padding:14px max(4vw,16px);border-bottom:1px solid var(--line);background:var(--panel);position:sticky;top:0;z-index:20}
+h1{font-size:20px;margin:0;line-height:1.2}
+.steps{display:flex;gap:6px;flex-wrap:wrap;font-size:14px}
+.steps span{padding:4px 12px;border-radius:99px;color:var(--mute);border:1px solid var(--line)}
+.steps span.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+main{padding:24px max(4vw,16px) 80px;max-width:1240px;margin:0 auto}
+h2{font-size:28px;line-height:1.1;margin:0 0 8px;text-wrap:balance}
+p.lead{color:var(--mute);margin:0 0 20px;max-width:68ch}
+button,.btn{font:inherit;font-size:15px;min-height:44px;padding:0 18px;border-radius:10px;border:1px solid var(--line);background:var(--panel);color:var(--ink);cursor:pointer}
+button.pri{background:var(--ink);color:var(--bg);border-color:var(--ink);font-weight:600}
+button.on{background:var(--red);border-color:var(--red);color:#fff}
+button:disabled{opacity:.45;cursor:default}
+button:focus-visible,input:focus-visible,label.drop:focus-within{outline:3px solid var(--blue);outline-offset:2px}
+.hide{display:none!important}
+/* step 1 */
+.hero{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:32px;align-items:center}
+label.drop{display:grid;place-items:center;text-align:center;min-height:300px;border:2px dashed var(--line);border-radius:18px;background:var(--panel);padding:28px;cursor:pointer;transition:border-color .2s}
+label.drop.over{border-color:var(--blue)}
+label.drop b{font-size:20px;display:block;margin-bottom:6px}
+label.drop input{position:absolute;opacity:0;width:1px;height:1px}
+.art{background:var(--paper);border-radius:14px;padding:18px;box-shadow:0 10px 30px #0002}
+.art svg{width:100%;height:auto;display:block}
+.how{margin:28px 0 0;padding:0;list-style:none;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.how li{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px 16px;font-size:15px}
+.how b{display:block}
+/* step 2 */
+.bar{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;margin:0 0 18px}
+.bar label{display:flex;gap:8px;align-items:center;font-size:15px}
+.bar input[type=checkbox]{width:20px;height:20px}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:14px;color:var(--mute)}
+.legend i{display:inline-block;width:14px;height:14px;border-radius:3px;vertical-align:-2px;margin-right:5px}
+.thumbs{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:18px}
+.thumb{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px}
+.thumb canvas{width:100%;height:auto;display:block;cursor:pointer;background:#fff;border-radius:4px}
+.thumb small{color:var(--mute);display:block;margin-top:6px}
+/* step 3 */
+.tools{position:sticky;top:64px;z-index:10;background:var(--bg);padding:10px 0;display:flex;flex-wrap:wrap;gap:10px;align-items:center;border-bottom:1px solid var(--line);margin-bottom:20px}
+.tools .sp{flex:1}
+.tools label{display:flex;gap:8px;align-items:center;font-size:14px;color:var(--mute)}
+.tools input[type=range]{width:110px}
+.pages{display:flex;flex-direction:column;align-items:center;gap:28px}
+.page{position:relative;width:min(820px,100%);aspect-ratio:595.28/841.89;background:#fff;box-shadow:0 6px 24px #0003;border-radius:2px}
+.page .no{position:absolute;right:-2px;top:-24px;font-size:13px;color:var(--mute)}
+.blk{position:absolute;left:0;width:100%}
+.blk canvas{display:block;width:100%;height:100%}
+.blk .x{position:absolute;right:6px;top:50%;transform:translateY(-50%);min-height:32px;height:32px;padding:0 10px;font-size:13px;border-radius:8px;background:var(--red);color:#fff;border:0;opacity:0;transition:opacity .15s}
+.blk .tag{position:absolute;left:6px;top:2px;font-size:11px;padding:1px 6px;border-radius:5px;background:#16181dcc;color:#fff;opacity:0;pointer-events:none}
+.blk:hover{outline:2px solid #1f5fbf88}
+.blk:hover .x,.blk:hover .tag,.blk:focus-within .x{opacity:1}
+.erase .blk{cursor:crosshair}
+.erase .blk:hover{outline-color:#d2362b88}
+.erase .blk .x{display:none}
+.sel{position:absolute;border:2px solid var(--red);background:#d2362b33;pointer-events:none}
+.busy{position:fixed;inset:0;background:#0007;display:grid;place-items:center;z-index:50;color:#fff;font-size:18px}
+button.aib{border-color:#6b4bd6;color:light-dark(#4b2fb8,#c9b8ff);font-weight:600}
+button.aib::before{content:"✦ "}
+header button.ai{min-height:36px;font-size:14px;padding:0 14px}
+dialog{border:0;border-radius:16px;padding:22px 24px;width:min(480px,92vw);background:var(--panel);color:var(--ink);box-shadow:0 20px 60px #0005}
+dialog::backdrop{background:#0006}
+dialog h3{margin:0 0 8px;font-size:20px}
+dialog p{margin:0 0 12px;font-size:15px}
+dialog label{display:block;font-size:14px;font-weight:600;margin:10px 0 4px}
+dialog input{width:100%;font:inherit;font-size:16px;padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
+dialog .fine{font-size:13px;color:var(--mute);margin-top:10px}
+dialog .warn{color:var(--red);font-weight:600}
+dialog label.opt{display:flex;gap:10px;align-items:center;font-weight:400;font-size:15px;margin:6px 0}
+dialog label.opt input{width:20px;height:20px}
+dialog .row{display:flex;gap:10px;justify-content:flex-end;margin-top:16px}
+.hbtn{display:flex;gap:8px;flex-wrap:wrap}
+a.btn{display:inline-flex;align-items:center;text-decoration:none}
+a.btn.pri{background:var(--ink);color:var(--bg);border:1px solid var(--ink);font-weight:600;padding:0 18px;min-height:44px;border-radius:10px}
+dialog details{margin-top:10px;font-size:14px}dialog summary{cursor:pointer;color:var(--mute)}
+.thumbs.big{grid-template-columns:minmax(0,1fr);max-width:1000px}
+h1 .ver{font-size:12px;font-weight:600;min-height:24px;padding:0 9px;border-radius:99px;vertical-align:3px;margin-left:6px;color:var(--mute)}
+dialog ul.log{margin:0;padding-left:18px;font-size:14px}dialog ul.log li{margin:0 0 8px}
+.grp{font-size:14px;font-weight:600;color:var(--mute)}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:10px;overflow:hidden}.seg button{border:0;border-radius:0;min-height:42px}.seg button.on{background:var(--blue);border-color:var(--blue);color:#fff}
+.srow{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:6px 0;font-size:15px}.srow input{width:72px;padding:8px}.srow button{min-height:38px;padding:0 12px}
+.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 18px;border-radius:10px;z-index:60;font-size:15px;max-width:90vw}
+@media(max-width:700px){.hero{grid-template-columns:1fr}.how{grid-template-columns:1fr}.tools{top:0;position:static}h2{font-size:24px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<header>
+  <h1>드럼 악보만 남기기 <button id="verBtn" class="ver" type="button" title="업데이트 내역 보기">v1.9</button></h1>
+  <div class="steps"><span id="s1" class="on">1 PDF 올리기</span><span id="s2">2 줄 확인</span><span id="s3">3 다듬고 저장</span></div>
+  <div class="hbtn"><button id="instBtn" class="ai hide" title="Claude 데스크톱 앱에서 맥·윈도우 앱으로 설치">앱으로 설치</button><button id="newPdf" class="ai hide">새 PDF</button><button id="aiBtn" class="ai"><span id="aiState">AI 설정</span></button></div>
+</header>
+<dialog id="dlgNum">
+  <form method="dialog">
+    <h3>마디 번호 정리</h3>
+    <p>드럼 줄의 마디 세로줄을 찾아 번호를 깔끔하게 다시 넣어요. 원래 있던 번호는 지우고 바꿔요.</p>
+    <label class="opt"><input type="radio" name="numWhere" id="numEvery" checked> 모든 마디에 번호</label>
+    <label class="opt"><input type="radio" name="numWhere" id="numFirst"> 줄 첫 마디에만</label>
+    <label for="numStart">첫 마디 번호 (AI 없이 매길 때)</label>
+    <input id="numStart" type="number" min="0" value="1" inputmode="numeric">
+    <p class="fine">AI로 정리하면 악보에 인쇄된 원래 번호를 읽어서 빠지거나 틀린 번호를 맞춰요. 도돌이표 때문에 번호가 건너뛰는 것도 원본대로 따라가요.</p>
+    <div class="row"><button id="numClose">닫기</button><button id="numPlain">순서대로 매기기</button><button id="numAI" class="pri">✦ AI로 정리</button></div>
+  </form>
+</dialog>
+<dialog id="dlgVer">
+  <form method="dialog">
+    <h3>업데이트 내역</h3>
+    <ul class="log">
+      <li><b>v1.9</b> · 2026.12.03 — <b>펼친 버전</b>: 도돌이표·1·2번 괄호를 연주 순서대로 펼쳐서 보기·저장, 드럼 2줄(1x/2x)은 회차에 맞는 줄만, 도돌이 구조 자동 인식·AI 읽기·직접 고치기</li>
+      <li><b>v1.8</b> · 2026.11.30 — 세뇨(𝄋)·빠르기(♩ = 180) 표시도 드럼 위에 남김, 드럼 악센트가 가사에 붙어도 드럼 쪽에 남김, 같은 가사 1·2절 분리 오류 수정</li>
+      <li><b>v1.7</b> · 2026.11.30 — 코드를 빼도 진행 표시(To Coda, 1·2번 괄호와 번호, 코다 ⊕, D.S. al Coda 같은 긴 지시어)는 드럼 위에 남김</li>
+      <li><b>v1.6</b> · 2026.11.30 — 노래+드럼 2줄(2x Only) 악보 지원, 1·2절 가사 모두 마지막 드럼 아래로, AI가 가사 경계까지 확인(PDF 열 때 자동), 경계선 끌어서 옮기기</li>
+      <li><b>v1.5</b> — Claude 로그인으로 AI 사용, 맥·윈도우 앱으로 설치, AI 마디 번호 정리</li>
+      <li><b>v1.4</b> — 가사를 드럼 아래로, PDF 열기 안정화</li>
+      <li><b>v1.3</b> — 새 PDF, 프로젝트 저장·불러오기</li>
+      <li><b>v1.2</b> — 코드 숨기기 옵션, AI 찌꺼기 정리</li>
+      <li><b>v1.0</b> — 첫 버전: 노래 보표 지우고 드럼만 남기기</li>
+    </ul>
+    <div class="row"><button class="pri">닫기</button></div>
+  </form>
+</dialog>
+<dialog id="dlgStruct">
+  <form method="dialog">
+    <h3>도돌이 구조</h3>
+    <p>펼친 버전은 이 정보로 연주 순서를 만들어요. 숫자는 마디 번호예요 (<span id="stBy"></span>).</p>
+    <p class="fine" id="stLines"></p>
+    <div class="grp">도돌이 구간</div><div id="stReps"></div>
+    <button type="button" id="stAddRep">+ 도돌이 구간</button>
+    <div class="grp" style="margin-top:14px">반복 괄호 (1번·2번)</div><div id="stEnds"></div>
+    <button type="button" id="stAddEnd">+ 괄호</button>
+    <p class="fine">2번째 반복 때는 1번 괄호를 건너뛰고 2번 괄호로 가요. D.S.·D.C.·Coda는 아직 자동으로 펼치지 않아요.</p>
+    <div class="row" style="flex-wrap:wrap"><button type="button" id="stAuto">악보에서 다시 찾기</button><button type="button" id="stAI" class="aib">AI로 읽기</button><button id="stClose">닫기</button><button id="stApply" class="pri">펼쳐서 보기</button></div>
+  </form>
+</dialog>
+<dialog id="dlgReset">
+  <form method="dialog">
+    <h3>모두 지우고 새로 시작할까요?</h3>
+    <p>지금 작업한 내용(줄 표시, 삭제·지우개 손질)이 모두 사라져요. 나중에 이어서 하려면 먼저 <b>프로젝트 저장</b>을 하세요.</p>
+    <div class="row"><button id="resetNo">취소</button><button id="resetYes" class="pri" style="background:var(--red);border-color:var(--red)">모두 지우고 새 PDF</button></div>
+  </form>
+</dialog>
+<input type="file" id="file2" accept="application/pdf,.pdf,application/json,.json" class="hide">
+<dialog id="dlg">
+  <form method="dialog">
+    <h3>AI 연결</h3>
+    <p id="aiNeed" class="warn hide">AI 기능은 Claude에 로그인한 상태에서 쓸 수 있어요.</p>
+    <div id="aiHere" class="hide">
+      <p>✅ <b>지금 로그인한 Claude 계정</b>으로 AI가 동작해요. 따로 키는 필요 없고, 처음 쓸 때 허락 창이 한 번 떠요. 사용량은 내 Claude 요금제에서 나가요.</p>
+      <p id="instBox" class="hide">맥·윈도우에서 따로 된 앱으로 쓰려면: <button id="instBtn2" type="button" class="pri" style="min-height:36px">앱으로 설치</button></p>
+    </div>
+    <div id="aiOut">
+      <p>지금은 Claude 밖(GitHub 웹·내 컴퓨터 파일)에서 열려 있어서 로그인 정보를 쓸 수 없어요. <b>Claude에 로그인해서 열면</b> 내 계정으로 AI가 바로 동작해요.</p>
+      <p><a class="btn pri" id="claudeLink" href="https://claude.ai/artifact/PgRW9ybKVAJBxnhDuL9aWb" target="_blank" rel="noopener">Claude로 로그인해서 열기 ↗</a></p>
+      <p class="fine">작업 중이던 건 <b>프로젝트 저장</b> → Claude에서 연 앱에서 <b>프로젝트 불러오기</b> 하면 그대로 이어져요. 맥·윈도우에서는 Claude 데스크톱 앱에서 이 앱의 메뉴 → <b>앱으로 설치</b>를 하면 로그인된 데스크톱 앱이 돼요.</p>
+      <details><summary>고급: API 키로 쓰기</summary>
+        <label for="aiKey">Anthropic API 키</label>
+        <input id="aiKey" type="password" autocomplete="off" placeholder="sk-ant-...">
+        <label for="aiModel">모델</label>
+        <input id="aiModel" type="text" autocomplete="off">
+        <p class="fine">console.anthropic.com 에서 만든 키. 이 브라우저에만 저장되고 쓴 만큼 요금이 나가요.</p>
+        <button id="aiSave" type="button">키 저장</button>
+      </details>
+    </div>
+    <div class="row"><button id="aiClose" class="pri">닫기</button></div>
+  </form>
+</dialog>
+<main>
+  <section id="v1">
+    <div class="hero">
+      <div>
+        <h2>노래 보표는 지우고, 마디 번호는 드럼 위에 · 가사는 드럼 아래에 붙입니다</h2>
+        <p class="lead">드럼 악보 PDF를 올리면 노래 줄을 찾아 오선과 음표만 지우고 빈 공간을 줄여 다시 배치해요. 페이지 수가 줄어든 PDF를 저장하기 전에 필요 없는 부분을 직접 지울 수 있습니다.</p>
+        <label class="drop" id="drop" tabindex="0">
+          <div><b>PDF(또는 저장한 프로젝트)를 끌어다 놓거나 눌러서 고르기</b><span style="color:var(--mute)">파일은 이 브라우저 안에서만 처리돼요</span></div>
+          <input type="file" id="file" accept="application/pdf,.pdf,application/json,.json">
+        </label>
+        <div class="bar" style="margin-top:14px"><button id="openProj">저장한 프로젝트 불러오기</button><span style="color:var(--mute);font-size:14px">…_드럼프로젝트.json 파일을 고르거나 위 칸에 끌어다 놓아도 돼요</span></div>
+        <input type="file" id="file3" accept="application/json,.json" class="hide">
+      </div>
+      <div class="art" aria-hidden="true">
+        <svg viewBox="0 0 400 280">
+          <g stroke="#16181d" stroke-width="1.2">
+            <text x="20" y="24" font-size="14" font-family="sans-serif" fill="#16181d" stroke="none">20</text>
+                                    <g opacity=".35"><path d="M20 40H380M20 48H380M20 56H380M20 64H380M20 72H380"/><circle cx="90" cy="56" r="5" fill="#16181d"/><path d="M95 56V30"/><circle cx="140" cy="60" r="5" fill="#16181d"/><path d="M145 60V34"/><circle cx="250" cy="52" r="5" fill="#16181d"/><path d="M255 52V26"/></g>
+            <text x="88" y="208" font-size="14" font-family="sans-serif" fill="#16181d" stroke="none">숨 가 쁘 게</text>
+            <text x="248" y="208" font-size="14" font-family="sans-serif" fill="#16181d" stroke="none">살 아 가 는</text>
+            <path d="M20 138H380M20 148H380M20 158H380M20 168H380M20 178H380"/>
+            <g fill="none"><path d="M60 128l6 6m0-6l-6 6M110 128l6 6m0-6l-6 6M160 128l6 6m0-6l-6 6M210 128l6 6m0-6l-6 6M260 128l6 6m0-6l-6 6M310 128l6 6m0-6l-6 6"/></g>
+            <g fill="#16181d"><ellipse cx="64" cy="173" rx="5" ry="4"/><ellipse cx="164" cy="153" rx="5" ry="4"/><ellipse cx="264" cy="173" rx="5" ry="4"/><ellipse cx="314" cy="153" rx="5" ry="4"/></g>
+          </g>
+          <rect x="12" y="32" width="376" height="48" rx="4" fill="none" stroke="#d2362b" stroke-width="3"/>
+          <path d="M16 76L384 36" stroke="#d2362b" stroke-width="4" stroke-linecap="round"/>
+          <rect x="12" y="120" width="376" height="68" rx="4" fill="none" stroke="#1f5fbf" stroke-width="2" stroke-dasharray="6 5"/>
+          <path d="M120 96c30 0 40 70 0 96" fill="none" stroke="#6b4bd6" stroke-width="2" stroke-dasharray="4 4" marker-end="url(#ar)"/><defs><marker id="ar" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#6b4bd6"/></marker></defs><text x="20" y="240" font-size="13" font-family="sans-serif" fill="#d2362b">빨강: 노래 보표 지움</text>
+          <text x="20" y="262" font-size="13" font-family="sans-serif" fill="#1f5fbf">파랑: 드럼 보표 그대로 · 가사는 그 아래로</text>
+        </svg>
+      </div>
+    </div>
+    <ul class="how">
+      <li><b>1. 올리기</b>노래 보표와 드럼 보표가 한 줄씩 짝지어진 PDF</li>
+      <li><b>2. 줄 확인</b>자동으로 찾은 줄을 눌러 지울 줄·남길 줄·뺄 줄을 바꿔요</li>
+      <li><b>3. 다듬고 저장</b>블록 삭제, 지우개로 영역 지우기, 되돌리기 후 PDF 저장</li>
+    </ul>
+  </section>
+
+  <section id="v2" class="hide">
+    <h2>찾은 줄을 확인하세요</h2>
+    <p class="lead"><b>점선(⇕)을 끌어서</b> 노래 줄과 드럼 줄의 경계를 옮길 수 있어요. 2절 가사가 드럼 쪽(파랑)으로 넘어갔으면 점선을 가사 아래로 내리세요. 점선을 두 번 누르면 자동 위치로 돌아가요.<br>보표를 누를 때마다 역할이 바뀝니다. 빨강은 음표·오선을 지우고 아래에서 고른 글자만 남기고, 파랑은 그대로 남기고, 회색은 줄 전체를 뺍니다.</p>
+    <div class="bar">
+      <div class="legend"><span><i style="background:#d2362b"></i>노래 줄 (글자만 남김)</span><span><i style="background:#1f5fbf"></i>드럼 줄 (그대로)</span><span><i style="background:#8a8d94"></i>빼기</span></div>
+    </div>
+    <div class="bar">
+      <span class="grp">남길 글자</span>
+      <label><input type="checkbox" id="optNums" checked> 마디 번호</label>
+      <label><input type="checkbox" id="optChords"> 코드</label>
+      <label><input type="checkbox" id="optLyrics" checked> 가사</label>
+      <label><input type="checkbox" id="lyricsBelow" checked> 가사를 드럼 아래에</label>
+    </div>
+    <div class="bar">
+      <label><input type="checkbox" id="keepTitle" checked> 첫 페이지 제목 남기기</label>
+      <label><input type="checkbox" id="dropFoot" checked> 다른 페이지 머리말·꼬리말 빼기</label>
+      <button id="bigView" type="button">크게 보기</button>
+      <button id="aiRoles" class="aib">AI로 줄 확인</button>
+      <label title="Claude에 로그인된 상태에서만 동작해요"><input type="checkbox" id="aiAuto" checked> PDF 열 때마다 AI가 자동 확인</label>
+      <button class="pri" id="build">정리해서 미리보기</button>
+      <button id="restart">모두 지우고 다른 PDF</button>
+    </div>
+    <div class="thumbs" id="thumbs"></div>
+  </section>
+
+  <section id="v3" class="hide">
+    <div class="tools">
+      <button id="aiClean" class="aib" title="음표를 지우고 남은 붙임줄·음자리표 조각을 AI가 골라 지워요">AI로 찌꺼기 정리</button>
+      <button id="numBtn" class="aib" title="마디마다 번호를 깔끔하게 다시 넣어요">마디 번호 정리</button>
+      <button id="modeErase" title="드래그해서 사각형 영역을 하얗게 지워요">지우개</button>
+      <button id="undo" disabled>되돌리기</button>
+      <label>줄 간격 <input type="range" id="gap" min="0" max="30" value="8"></label>
+      <label>위아래 여백 <input type="range" id="margin" min="10" max="60" value="28"></label>
+      <span class="sp"></span>
+      <span class="seg" role="group" aria-label="보기"><button id="viewRep" class="on" aria-pressed="true">도돌이표 그대로</button><button id="viewUnr" aria-pressed="false">펼쳐서</button></span>
+      <button id="structBtn">도돌이 구조</button>
+      <span id="count" style="color:var(--mute);font-size:14px"></span>
+      <button id="back">줄 다시 확인</button>
+      <button id="saveProj" title="원본 PDF와 지금까지 손질한 내용을 .json 파일 하나로 저장해요">프로젝트 저장</button>
+      <button class="pri" id="save">PDF 저장</button>
+    </div>
+    <p class="lead" id="editNote" style="margin-top:-6px"><b>AI로 찌꺼기 정리</b>를 먼저 하고 나서 손질하세요(AI 정리는 지우개 자국을 덮어써요). 블록에 마우스를 올리면 <b>삭제</b> 버튼이 나오고, 지우개를 켜고 드래그하면 그 영역이 하얗게 지워집니다.</p>
+    <p class="lead hide" id="unrNote" style="margin-top:-6px;color:var(--blue)"><b>펼친 버전</b>을 보고 있어요. 도돌이표·1·2번 괄호를 연주 순서대로 늘어놓았어요. 지우개·삭제 같은 손질은 <b>도돌이표 그대로</b>에서 하면 펼친 버전에도 반영돼요.</p>
+    <div class="pages" id="pages"></div>
+  </section>
+</main>
+<div class="busy hide" id="busy"><div style="text-align:center"><div id="busyMsg">처리 중…</div><button id="stopAI" class="hide" style="margin-top:14px">멈추기</button></div></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js"></script>
+<script>
+{
+// PDF 읽기 도구(pdf.js): 앞에서부터 차례로 시도 (구형 사파리·아이패드도 되도록 legacy 먼저)
+const PDFJS_SOURCES = [
+  {kind: 'script', lib: 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/legacy/build/pdf.min.js', worker: 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/legacy/build/pdf.worker.min.js'},
+  {kind: 'script', lib: 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js', worker: 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js'},
+  {kind: 'module', lib: 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.min.mjs', worker: 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.worker.min.mjs'},
+];
+let pdfSrc = null, mainThreadWorker = false;
+const TARGET_W = 1600;          // 렌더링 가로 픽셀
+const A4W = 595.28, A4H = 841.89;
+const DARK = 170;               // 이보다 어두우면 잉크
+
+const $ = id => document.getElementById(id);
+let pdfjs = null, fileName = 'score';
+let pages = [];   // {canvas, gray, W, H, staves:[{top,bot,sp,y0,y1,left,right,role}], header, footer, bounds}
+let blocks = [];  // {id, canvas, kind, unit, del}
+let undoStack = [];
+let eraseMode = false;
+let downloads = null;
+
+if (window.claude && claude.use) claude.use('downloads').then(d => { downloads = d; }).catch(() => {});
+
+function busy(msg){ $('busy').classList.toggle('hide', !msg); if (msg) $('busyMsg').textContent = msg; }
+function toast(msg, ms){ const t = document.createElement('div'); t.className = 'toast'; t.textContent = msg; document.body.appendChild(t); setTimeout(() => t.remove(), ms || (/못했|오류|실패/.test(msg) ? 9000 : 3500)); }
+function show(n){ [1,2,3].forEach(i => { $('v'+i).classList.toggle('hide', i !== n); $('s'+i).classList.toggle('on', i === n); }); $('newPdf').classList.toggle('hide', n === 1); window.scrollTo(0,0); }
+
+function loadScript(url){
+  return new Promise((res, rej) => { const sc = document.createElement('script'); sc.src = url; sc.onload = res; sc.onerror = () => rej(new Error('불러오기 실패: ' + url)); document.head.appendChild(sc); });
+}
+const withTimeout = (pr, ms, msg) => Promise.race([pr, new Promise((_, rej) => setTimeout(() => rej(new Error(msg)), ms))]);
+async function loadPdfjs(){
+  if (pdfjs) return pdfjs;
+  const errs = [];
+  for (const src of PDFJS_SOURCES){
+    try {
+      let lib;
+      if (src.kind === 'script'){ await withTimeout(loadScript(src.lib), 20000, '시간 초과'); lib = window.pdfjsLib || window['pdfjs-dist/build/pdf']; }
+      else lib = await withTimeout(import(src.lib), 20000, '시간 초과');
+      if (!lib || !lib.getDocument) throw new Error('pdf.js가 비어 있음');
+      lib.GlobalWorkerOptions.workerSrc = src.worker;
+      pdfjs = lib; pdfSrc = src; return lib;
+    } catch (e){ errs.push(e.message || String(e)); }
+  }
+  throw new Error('PDF 읽기 도구를 불러오지 못했어요 (인터넷 연결 확인). ' + errs.join(' / '));
+}
+// 백그라운드 작업자 없이 화면 쪽에서 직접 PDF를 읽도록 전환
+async function useMainThreadWorker(){
+  if (mainThreadWorker) return; mainThreadWorker = true;
+  if (pdfSrc.kind === 'script') await loadScript(pdfSrc.worker);
+  else globalThis.pdfjsWorker = await import(pdfSrc.worker);
+}
+async function openPdfDoc(bytes){
+  const lib = await loadPdfjs();
+  if (!mainThreadWorker){
+    const task = lib.getDocument({data: bytes.slice()});
+    try { return await withTimeout(task.promise, 10000, 'worker-timeout'); }
+    catch (e){
+      if (e && e.name === 'PasswordException') throw new Error('암호가 걸린 PDF는 열 수 없어요');
+      if (e && e.name === 'InvalidPDFException') throw new Error('PDF 파일이 손상됐거나 PDF가 아니에요');
+      try { task.destroy(); } catch(_){}
+      console.warn('worker 실패, 직접 읽기로 전환', e);
+      await useMainThreadWorker();
+    }
+  }
+  return lib.getDocument({data: bytes.slice()}).promise;
+}
+
+/* ---------- 이미지 분석 ---------- */
+function grayOf(ctx, W, H){
+  const d = ctx.getImageData(0, 0, W, H).data, g = new Uint8Array(W*H);
+  for (let i = 0, j = 0; j < g.length; i += 4, j++){
+    const r = d[i], gg = d[i+1], b = d[i+2];
+    let l = (r*299 + gg*587 + b*114) / 1000;
+    if (l > 110 && (b - r > 35 || r - b > 60)) l = Math.max(l, 235);  // 옅은 색 워터마크는 잉크로 보지 않음 (진한 색 글자는 잉크)
+    g[j] = l;
+  }
+  return g;
+}
+
+function detectStaves(g, W, H){
+  const ink = new Float32Array(H);
+  for (let y = 0; y < H; y++){ let s = 0; const o = y*W; for (let x = 0; x < W; x++) s += (255 - g[o+x]); ink[y] = s / 255; }
+  const lines = [];
+  for (let y = 0; y < H; y++){
+    if (ink[y] > 0.28*W){
+      let y1 = y; while (y1 + 1 < H && ink[y1+1] > 0.28*W) y1++;
+      if (y1 - y < 12) lines.push({y0:y, y1, c:(y+y1)/2});
+      y = y1;
+    }
+  }
+  const staves = [];
+  for (let i = 0; i + 4 < lines.length; ){
+    const L = lines.slice(i, i+5), d = [];
+    for (let k = 0; k < 4; k++) d.push(L[k+1].c - L[k].c);
+    const m = d.reduce((a,b) => a+b) / 4;
+    if (m >= 4 && m <= W*0.03 && d.every(v => Math.abs(v - m) <= Math.max(1.5, m*0.2))){
+      staves.push({top:L[0].c, bot:L[4].c, sp:m, y0:L[0].y0, y1:L[4].y1, mid:L[2]});
+      i += 5;
+    } else i++;
+  }
+  for (const s of staves){
+    // 가로 범위: 가운데 줄에서 가장 긴 잉크 구간
+    const ys = []; for (let y = s.mid.y0; y <= s.mid.y1; y++) ys.push(y);
+    let best = [0, W-1], cur = -1, gapRun = 0, bestLen = 0;
+    for (let x = 0; x < W; x++){
+      let dark = false; for (const y of ys) if (g[y*W+x] < 200) { dark = true; break; }
+      if (dark){ if (cur < 0) cur = x; gapRun = 0; if (x - cur > bestLen){ bestLen = x - cur; best = [cur, x]; } }
+      else if (cur >= 0 && ++gapRun > 4){ cur = -1; gapRun = 0; }
+    }
+    s.left = best[0]; s.right = best[1];
+    s.role = isTreble(g, W, H, s) ? 'vocal' : 'drum';
+    delete s.mid;
+  }
+  return staves;
+}
+
+function countDark(g, W, x0, x1, y0, y1, H){
+  let c = 0; x0 = Math.max(0, x0|0); x1 = Math.min(W-1, x1|0); y0 = Math.max(0, y0|0); y1 = Math.min(H-1, y1|0);
+  for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) if (g[y*W+x] < DARK) c++;
+  return c;
+}
+// 높은음자리표는 오선 위·아래로 튀어나옴, 타악기 음자리표는 안쪽에만 있음
+function isTreble(g, W, H, s){
+  const x0 = s.left + 0.4*s.sp, x1 = s.left + 3.4*s.sp, k = 0.06*s.sp*s.sp;
+  const above = countDark(g, W, x0, x1, s.top - 1.6*s.sp, s.top - 0.5*s.sp, H);
+  const below = countDark(g, W, x0, x1, s.bot + 0.5*s.sp, s.bot + 1.6*s.sp, H);
+  return above > k && below > k;
+}
+
+function rowCounts(g, W, y0, y1){
+  const r = []; for (let y = y0; y < y1; y++){ let c = 0; const o = y*W; for (let x = 0; x < W; x++) if (g[o+x] < DARK) c++; r.push(c); } return r;
+}
+function boundaryBetween(g, W, a, b, pref, sp, xs){
+  // a~b 사이 빈 구간 중: pref='low' 가장 아래(노래 줄 가사를 위쪽에 붙임), 'high' 가장 위, 그 외 가장 긴 것
+  a = Math.round(a); b = Math.round(b); if (b <= a + 1) return Math.round((a+b)/2);
+  const x0 = Math.round(xs != null ? xs : 0), rc = [];
+  for (let y = a; y < b; y++){ let c = 0; const o = y*W; for (let x = x0; x < W; x++) if (g[o+x] < DARK) c++; rc.push(c); }
+  const runs = [];
+  let s = -1;
+  for (let i = 0; i <= rc.length; i++){
+    if (i < rc.length && rc[i] <= Math.max(1, W*0.004)){ if (s < 0) s = i; }
+    else if (s >= 0){ runs.push([s, i - s]); s = -1; }
+  }
+  const okRuns = runs.filter(r => r[1] >= Math.max(2, 0.4*(sp || 10)));
+  let pick = null;
+  if (pref === 'low' && okRuns.length) pick = okRuns[okRuns.length-1];
+  else if (pref === 'high' && okRuns.length) pick = okRuns[0];
+  else if (runs.length) pick = runs.reduce((m, r) => r[1] > m[1] ? r : m);
+  if (pick) return a + pick[0] + (pick[1] >> 1);
+  let mi = 0; rc.forEach((v,i) => { if (v < rc[mi]) mi = i; }); return a + mi;
+}
+function edgeBoundary(g, W, H, from, dir, sp, xs){
+  // 보표에서 바깥으로 가며 3.5칸 이상 빈 줄을 만나면 그곳을 경계로
+  const need = Math.round(3.5*sp), limit = Math.round(10*sp);
+  let run = 0, y = Math.round(from);
+  for (let step = 0; step < limit; step++, y += dir){
+    if (y < 0) return 0; if (y >= H) return H;
+    if (countDark(g, W, xs || 0, W-1, y, y, H) <= Math.max(1, W*0.004)){ if (++run >= need) return y - dir*Math.round(need/2); }
+    else run = 0;
+  }
+  return Math.max(0, Math.min(H, y));
+}
+
+// a~b 사이를 빈 줄로 나눈 잉크 띠들
+function inkBands(g, W, a, b, xs){
+  a = Math.max(0, Math.round(a)); b = Math.round(b);
+  // 왼쪽 끝 보표 묶음선·연결 세로줄은 빼고 셈
+  const x0 = Math.round(xs != null ? xs : W*0.03), rc = [];
+  for (let y = a; y < b; y++){ let c = 0; const o = y*W; for (let x = x0; x < W; x++) if (g[o+x] < DARK) c++; rc.push(c); }
+  const lim = Math.max(1, W*0.002), out = []; let s = -1;
+  for (let i = 0; i <= rc.length; i++){
+    if (i < rc.length && rc[i] > lim){ if (s < 0) s = i; }
+    else if (s >= 0){ out.push({y0: a + s, y1: a + i - 1}); s = -1; }
+  }
+  return out;
+}
+// 가사 줄처럼 보이는 띠인지: 글자 높이 정도, 가로로 넓게 퍼진 여러 글자
+function lyricLike(g, W, band, sp, xs){
+  const h = band.y1 - band.y0 + 1;
+  if (h < 0.8*sp || h > 2.4*sp) return false;
+  const x0 = Math.round(xs != null ? xs : W*0.03), occ = new Uint8Array(W);
+  for (let y = band.y0; y <= band.y1; y++){ const o = y*W; for (let x = x0; x < W; x++) if (g[o+x] < DARK) occ[x] = 1; }
+  // 글자 크기(0.4칸 이상) 덩어리만 셈 — 점·티끌은 제외
+  let segs = 0, minx = -1, maxx = -1, run = 0, gap = 99, start = -1;
+  const close = end => { if (start >= 0 && end - start + 1 >= 0.4*sp){ segs++; if (minx < 0) minx = start; maxx = end; } };
+  for (let x = x0; x < W; x++){
+    if (occ[x]){ if (gap >= 0.5*sp){ close(x - gap - 1); start = x; } gap = 0; }
+    else gap++;
+  }
+  close(W - 1 - gap);
+  if (!(segs >= 6 && (maxx - minx) >= 0.3*W)) return false;
+  // 빔(두껍고 긴 가로 획)이 있으면 가사가 아님 — 가사의 연장선은 1~2줄 두께
+  let thick = 0;
+  for (let y = band.y0; y <= band.y1; y++){ const o = y*W; let run = 0, long = false;
+    for (let x = x0; x < W; x++){ if (g[o+x] < DARK){ if (++run > 3*sp){ long = true; break; } } else run = 0; }
+    if (long) thick++; }
+  return thick < 3;
+}
+// 노래 줄 → 다음 줄 경계: 마지막 가사 줄(2절·3절 포함) 바로 아래에서 자름
+function lyricBoundary(g, W, a, b, sp, xs){
+  const bands = inkBands(g, W, a, b, xs);
+  for (let k = bands.length - 1; k >= 0; k--){
+    if (!lyricLike(g, W, bands[k], sp, xs)){
+      // 가사 줄이 아래 드럼 기호(빔·Closed H.H)에 붙어 한 덩어리가 된 경우: 위쪽 글자 높이만큼에서 가장 옅은 줄로 잘라 봄
+      const B = bands[k], x0 = Math.round(xs != null ? xs : W*0.03);
+      const lo = B.y0 + Math.round(0.8*sp), hi = Math.min(B.y1 - 2, B.y0 + Math.round(2.6*sp));
+      // 빔처럼 긴 가로 획이 처음 나오는 줄 바로 위까지만 가사로 봄
+      let beamRow = hi + 1;
+      for (let y = lo; y <= hi && beamRow > hi; y++){
+        const o = y*W; let run = 0;
+        for (let x = x0; x < W; x++){ if (g[o+x] < DARK){ if (++run > 3*sp){ beamRow = y; break; } } else run = 0; }
+      }
+      let best = -1, bc = 1e9;
+      // 글자 높이(약 1.5칸) 안에서만 찾아야 가사 바로 밑의 드럼 악센트(>)·빔 끝이 가사 쪽으로 딸려 오지 않음
+      const hiTxt = Math.min(beamRow, B.y0 + Math.round(1.5*sp) + 1);
+      for (let y = lo; y < hiTxt; y++){ let c = 0; const o = y*W; for (let x = x0; x < W; x++) if (g[o+x] < DARK) c++; if (c <= bc){ bc = c; best = y; } }
+      if (best > 0 && lyricLike(g, W, {y0: B.y0, y1: best - 1}, sp, xs)) return best;
+      continue;
+    }
+    const next = bands[k+1];
+    return next ? Math.round((bands[k].y1 + next.y0) / 2) : Math.round((bands[k].y1 + b) / 2);
+  }
+  return null;
+}
+// 노래 보표(sv) → 다음 보표(sd) 경계: 두 오선에 붙은 기호(음표·드럼 기호)를 빼고 남은 '떠 있는 글자'로 가사 줄을 찾음
+function lyricBoundaryFree(g, W, H, sv, sd, dbg){
+  const sp = sv.sp, xs = Math.round(Math.min(sv.left, sd.left) + 0.6*sp);
+  const R0 = Math.max(0, Math.floor(sv.top - 1)), R1 = Math.min(H - 1, Math.ceil(sd.bot + 1)), h = R1 - R0 + 1;
+  const sub = g.subarray(R0*W, (R1 + 1)*W);
+  const {lab, comps} = labelComps(sub, W, h);
+  const vt = sv.top - R0, vb = sv.bot - R0, dt = sd.top - R0, db = sd.bot - R0;
+  const free = comps.map(c => c.dark > 0 && c.minx >= xs && !(c.miny <= vb + 1 && c.maxy >= vt - 1) && !(c.miny <= db + 1 && c.maxy >= dt - 1));
+  const a = Math.ceil(vb + 0.5*sp), b = Math.floor(dt - 0.3*sp);
+  if (b - a < sp) return null;
+  const rows = [];
+  for (let y = a; y <= b; y++){ let c = 0; const o = y*W; for (let x = xs; x < W; x++){ const l = lab[o+x]; if (l >= 0 && free[l] && sub[o+x] < DARK) c++; } rows.push(c); }
+  // 글자 안의 작은 틈(받침 사이 등)은 이어 붙여 띠로 묶음
+  const raw = []; let s0 = -1;
+  for (let i = 0; i <= rows.length; i++){
+    if (i < rows.length && rows[i] > 0){ if (s0 < 0) s0 = i; }
+    else if (s0 >= 0){ raw.push({y0: a + s0, y1: a + i - 1}); s0 = -1; }
+  }
+  // 글자 안의 작은 틈만 이어 붙임 — 합쳐도 한 줄 높이(1.8칸)를 넘지 않을 때만
+  const bands = [];
+  for (const B of raw){
+    const P = bands[bands.length-1];
+    if (P && B.y0 - P.y1 - 1 <= 0.25*sp && B.y1 - P.y0 + 1 <= 1.8*sp) P.y1 = B.y1; else bands.push({...B});
+  }
+  const isLyric = B => {
+    const hh = B.y1 - B.y0 + 1; if (hh < 0.6*sp || hh > 5*sp) return false;
+    const occ = new Uint8Array(W);
+    for (let y = B.y0; y <= B.y1; y++){ const o = y*W; for (let x = xs; x < W; x++){ const l = lab[o+x]; if (l >= 0 && free[l] && sub[o+x] < DARK) occ[x] = 1; } }
+    let segs = 0, minx = -1, maxx = -1, st = -1, gp = 99;
+    const close = e => { if (st >= 0 && e - st + 1 >= 0.4*sp){ segs++; if (minx < 0) minx = st; maxx = e; } };
+    for (let x = xs; x < W; x++){ if (occ[x]){ if (gp >= 0.5*sp){ close(x - gp - 1); st = x; } gp = 0; } else gp++; }
+    close(W - 1 - gp);
+    return segs >= 6 && (maxx - minx) >= 0.3*W;
+  };
+  if (dbg) bands.forEach(B => dbg.push((R0 + B.y0) + '-' + (R0 + B.y1) + ' lyric=' + isLyric(B)));
+  if (dbg) dbg.push('rows ' + rows.map((v, i) => (R0 + a + i) + ':' + v).join(' '));
+  let L = null; for (let k = bands.length - 1; k >= 0; k--) if (isLyric(bands[k])){ L = bands[k]; break; }
+  if (!L) return null;
+  // 가사 줄 밑에 드럼 악센트(>) 같은 기호가 붙어 한 띠가 되면, 아래쪽의 성긴 줄은 잘라냄
+  if (L.y1 - L.y0 + 1 > 1.9*sp){
+    const cnt = []; for (let y = L.y0; y <= L.y1; y++) cnt.push(rows[y - a]);
+    const nz = cnt.filter(v => v > 0).sort((u, v) => u - v), med = nz[nz.length >> 1] || 0;
+    let y = L.y1;
+    while (y > L.y0 + 1.2*sp && rows[y - a] < 0.45*med) y--;
+    L = {y0: L.y0, y1: y};
+  }
+  // 가사 줄 아래로 처음 잉크(드럼 기호 등)가 나오는 줄까지의 가운데에서 자름
+  let next = L.y1 + 1;
+  for (let y = L.y1 + 1; y <= dt; y++){ let c = 0; const o = y*W; for (let x = xs; x < W; x++) if (sub[o+x] < DARK) c++; if (c > 0){ next = y; break; } next = y; }
+  return R0 + Math.round((L.y1 + 1 + next) / 2);
+}
+function computeBounds(p){
+  const {g, W, H, staves} = p;
+  const st = staves;
+  const b = [];
+  if (!st.length){ p.bounds = []; return; }
+  b.push(edgeBoundary(g, W, H, st[0].top - 2.5*st[0].sp, -1, st[0].sp, st[0].left + 0.6*st[0].sp));
+  for (let i = 0; i + 1 < st.length; i++){
+    const pref = st[i].role === 'vocal' ? 'low' : st[i+1].role === 'vocal' ? 'high' : 'long';
+    const xs = Math.min(st[i].left, st[i+1].left) + 0.6*st[i].sp;   // 왼쪽 연결 세로줄 오른쪽부터 셈
+    let lb = pref === 'low' ? lyricBoundaryFree(g, W, p.H, st[i], st[i+1]) : null;
+    if (lb == null && pref === 'low') lb = lyricBoundary(g, W, st[i].bot + st[i].sp, st[i+1].top - st[i+1].sp, st[i].sp, xs);
+    b.push(lb != null ? lb : boundaryBetween(g, W, st[i].bot + st[i].sp, st[i+1].top - st[i+1].sp, pref, st[i].sp, xs));
+  }
+  const last = st[st.length-1];
+  b.push(edgeBoundary(g, W, H, last.bot + 2.5*last.sp, 1, last.sp, last.left + 0.6*last.sp));
+  // 사용자가 손으로 옮긴 경계선이 있으면 그걸 씀
+  if (p.manual) for (const k in p.manual){ const v = p.manual[k]; if (k in b && Number.isFinite(v)) b[k] = v; }
+  p.bounds = b; // 보표 i의 영역은 [b[i], b[i+1])
+}
+
+function crop(p, y0, y1){
+  y0 = Math.max(0, Math.round(y0)); y1 = Math.min(p.H, Math.round(y1));
+  const c = document.createElement('canvas'); c.width = p.W; c.height = Math.max(1, y1 - y0);
+  const ctx = c.getContext('2d', {willReadFrequently:true});
+  ctx.drawImage(p.canvas, 0, y0, p.W, y1 - y0, 0, 0, p.W, y1 - y0);
+  return c;
+}
+
+// 드럼 보표 위아래로 삐져나온 왼쪽 연결 세로줄·묶음선 지우기 (보표 옆 'Drums' 글자는 유지)
+function clearStaffSides(c, top, bot, left, sp){
+  const W = c.width, H = c.height, ctx = c.getContext('2d', {willReadFrequently: true});
+  const x1 = Math.min(W, Math.round(left + 0.4*sp));
+  ctx.fillStyle = '#fff';
+  const a = Math.max(0, Math.round(top - 0.25*sp)), b = Math.min(H, Math.round(bot + 0.25*sp));
+  if (a > 0) ctx.fillRect(0, 0, x1, a);
+  if (b < H) ctx.fillRect(0, b, x1, H - b);
+}
+// 빈 줄 정리: 위아래는 pad만 남기고, 안쪽 빈 구간은 maxGap으로 줄임 (maxGap<0이면 안쪽 유지)
+function squeeze(c, pad, maxGap){
+  const W = c.width, H = c.height, ctx = c.getContext('2d', {willReadFrequently:true});
+  const g = grayOf(ctx, W, H);
+  const has = new Uint8Array(H); let any = false;
+  for (let y = 0; y < H; y++){ let n = 0; const o = y*W; for (let x = 0; x < W; x++) if (g[o+x] < DARK && ++n > 1) break; has[y] = n > 1 ? 1 : 0; if (has[y]) any = true; }
+  if (!any) return null;
+  let first = 0; while (!has[first]) first++;
+  let last = H-1; while (!has[last]) last--;
+  const keep = [];
+  for (let y = Math.max(0, first - pad); y < first; y++) keep.push(y);
+  let run = 0;
+  for (let y = first; y <= last; y++){
+    if (has[y]){ run = 0; keep.push(y); }
+    else if (maxGap < 0 || run++ < maxGap) keep.push(y);
+  }
+  for (let y = last + 1; y < Math.min(H, last + 1 + pad); y++) keep.push(y);
+  const out = document.createElement('canvas'); out.width = W; out.height = keep.length;
+  const octx = out.getContext('2d', {willReadFrequently:true});
+  // 연속 구간을 묶어서 복사
+  let dst = 0;
+  for (let i = 0; i < keep.length; ){
+    let j = i; while (j + 1 < keep.length && keep[j+1] === keep[j] + 1) j++;
+    const h = j - i + 1; octx.drawImage(c, 0, keep[i], W, h, 0, dst, W, h); dst += h; i = j + 1;
+  }
+  return out;
+}
+
+// 연결된 잉크 덩어리 찾기
+function labelComps(g, W, H){
+  const N = W*H, lab = new Int32Array(N).fill(-1);
+  const comps = [];
+  const stack = new Int32Array(N);
+  for (let i = 0; i < N; i++){
+    if (g[i] >= 200 || lab[i] >= 0) continue;
+    const id = comps.length; let sp0 = 0; stack[sp0++] = i; lab[i] = id;
+    let minx = W, maxx = 0, miny = H, maxy = 0, n = 0, dark = 0;
+    while (sp0){
+      const k = stack[--sp0], x = k % W, y = (k / W) | 0; n++; if (g[k] < DARK) dark++;
+      if (x < minx) minx = x; if (x > maxx) maxx = x; if (y < miny) miny = y; if (y > maxy) maxy = y;
+      for (let dy = -1; dy <= 1; dy++){ const yy = y + dy; if (yy < 0 || yy >= H) continue;
+        for (let dx = -1; dx <= 1; dx++){ const xx = x + dx; if (xx < 0 || xx >= W) continue;
+          const q = yy*W + xx; if (lab[q] < 0 && g[q] < 200){ lab[q] = id; stack[sp0++] = q; } } }
+    }
+    comps.push({minx, maxx, miny, maxy, n, dark});
+  }
+  return {lab, comps};
+}
+// kill[id]가 true인 덩어리를 1px 번짐까지 하얗게
+function whiten(ctx, W, H, g, lab, kill, r){
+  r = Math.max(1, r || 1);
+  const img = ctx.getImageData(0, 0, W, H), d = img.data, N = W*H;
+  const er = new Uint8Array(N), tmp = new Uint8Array(N);
+  for (let i = 0; i < N; i++) if (lab[i] >= 0 && kill[lab[i]]) er[i] = 1;
+  // r픽셀 번짐까지 (가로 → 세로 두 번 넓힘)
+  for (let y = 0; y < H; y++){ const o = y*W; let last = -1e9;
+    for (let x = 0; x < W; x++){ if (er[o+x]) last = x; if (x - last <= r) tmp[o+x] = 1; }
+    last = 1e9; for (let x = W-1; x >= 0; x--){ if (er[o+x]) last = x; if (last - x <= r) tmp[o+x] = 1; } }
+  const dil = new Uint8Array(N);
+  for (let x = 0; x < W; x++){ let last = -1e9;
+    for (let y = 0; y < H; y++){ if (tmp[y*W+x]) last = y; if (y - last <= r) dil[y*W+x] = 1; }
+    last = 1e9; for (let y = H-1; y >= 0; y--){ if (tmp[y*W+x]) last = y; if (last - y <= r) dil[y*W+x] = 1; } }
+  for (let i = 0; i < N; i++){
+    if (!dil[i] || g[i] >= 252) continue;
+    if (!er[i] && lab[i] >= 0 && !kill[lab[i]]) continue;   // 남길 글자는 보호
+    const o = i*4; d[o] = d[o+1] = d[o+2] = 255;
+  }
+  ctx.putImageData(img, 0, 0);
+}
+
+// 노래 보표: 오선에 닿은 기호(음표·쉼표·마디줄)와 이음줄을 지우고 글자만 남김
+function textOpts(){ return {chords: $('optChords').checked, lyrics: $('optLyrics').checked, nums: $('optNums').checked}; }
+function eraseVocal(c, top, bot, sp, left, opt){
+  opt = opt || {chords: true, lyrics: true, nums: true};
+  const W = c.width, H = c.height, ctx = c.getContext('2d', {willReadFrequently:true});
+  const g = grayOf(ctx, W, H);
+  const {lab, comps} = labelComps(g, W, H);
+  const bandTop = top - 0.6*sp, bandBot = bot + 0.6*sp;
+  const nav = opt.chords ? new Set() : navMarks(g, W, H, lab, comps, bandTop, left, sp);
+  const kill = comps.map((cp, i) => {
+    const w = cp.maxx - cp.minx + 1, h = cp.maxy - cp.miny + 1;
+    if (cp.dark === 0) return true;                               // 흐린 찌꺼기
+    if (cp.maxy >= bandTop && cp.miny <= bandBot) return true;   // 오선 띠에 걸침
+    if (nav.has(i)) return false;                                 // 진행 표시(To Coda·D.S.·1·2번 괄호·코다 기호)는 코드를 빼도 남김
+    if (cp.miny >= top - 1.2*sp && cp.maxy <= bot + 1.5*sp && cp.minx > left + 0.3*sp) return true; // 오선 바로 곁의 조각(점·붙임줄 끝)
+    if (h > 3.5*sp) return true;                                 // 글자보다 큰 기호
+    if (w < 0.5*sp && h > 1.8*sp && cp.minx < left + 1.5*sp) return true; // 왼쪽 끝 세로줄(보표 묶음선) 조각
+    if (w > 3*sp && h < 2.2*sp && cp.n / (w*h) < 0.25) return true; // 이음줄·붙임줄
+    if (w > 1.8*sp && h >= 0.25*sp && h < 0.9*sp && cp.n / (w*h) < 0.4) return true; // 가사 줄에 걸친 짧은 붙임줄(‿)
+    if (cp.maxy < bandTop){                                       // 오선 위: 마디 번호(왼쪽 끝) 또는 코드
+      const isNum = cp.maxx < left + 3*sp;
+      if (isNum ? !opt.nums : !opt.chords) return true;
+    }
+    if (cp.miny > bandBot && !opt.lyrics) return true;            // 오선 아래: 가사
+    return false;
+  });
+  whiten(ctx, W, H, g, lab, kill, Math.round(sp*0.2));
+}
+
+// ⊕ 모양인지: 가운데(십자) + 위·아래·왼쪽·오른쪽 가운데(원과 십자 끝)에 모두 잉크가 있음 — C·D·G·A 같은 글자는 하나 이상 비어 있음
+function codaShape(lab, W, cp, id){
+  const cx = (cp.minx + cp.maxx) >> 1, cy = (cp.miny + cp.maxy) >> 1, rx = Math.max(1, Math.round((cp.maxx - cp.minx) * 0.08)), ry = Math.max(1, Math.round((cp.maxy - cp.miny) * 0.08));
+  const hit = (x, y) => { for (let dy = -ry; dy <= ry; dy++) for (let dx = -rx; dx <= rx; dx++){ const xx = x + dx, yy = y + dy; if (lab[yy*W + xx] === id) return true; } return false; };
+  const ins = Math.max(1, Math.round((cp.maxx - cp.minx) * 0.06)), insy = Math.max(1, Math.round((cp.maxy - cp.miny) * 0.06));
+  if (!(hit(cx, cy) && hit(cx, cp.miny + insy) && hit(cx, cp.maxy - insy) && hit(cp.minx + ins, cy) && hit(cp.maxx - ins, cy))) return false;
+  // 네 귀퉁이는 비어 있어야 함(동그라미) — B·E 같은 글자는 귀퉁이가 채워져 있음
+  const cw = Math.max(1, Math.round((cp.maxx - cp.minx) * 0.15)), ch = Math.max(1, Math.round((cp.maxy - cp.miny) * 0.15));
+  const empty = (x0, y0) => { for (let y = y0; y < y0 + ch; y++) for (let x = x0; x < x0 + cw; x++) if (lab[y*W + x] === id) return false; return true; };
+  return empty(cp.minx, cp.miny) && empty(cp.maxx - cw + 1, cp.miny) && empty(cp.minx, cp.maxy - ch + 1) && empty(cp.maxx - cw + 1, cp.maxy - ch + 1);
+}
+// 오선 위의 진행 표시 찾기: 1·2번 괄호(볼타), To Coda·D.S. al Coda 같은 긴 글귀, 코다(⊕)·세뇨 기호
+function navMarks(g, W, H, lab, comps, bandTop, left, sp){
+  const keep = new Set();
+  // 덩어리마다 한 줄에서 가장 긴 가로 획
+  const run = new Int32Array(comps.length);
+  for (let y = 0; y < H; y++){ let prev = -1, r = 0; const o = y*W;
+    for (let x = 0; x < W; x++){ const l = lab[o+x]; if (l >= 0 && l === prev) r++; else { r = l >= 0 ? 1 : 0; prev = l; } if (l >= 0 && r > run[l]) run[l] = r; } }
+  const above = [], top = bandTop + 0.6*sp, segnos = [];
+  comps.forEach((cp, i) => {
+    if (cp.dark === 0 || cp.maxy >= bandTop) return;
+    if (cp.maxy < top - 6*sp) return;                             // 너무 높이 있는 건 페이지 제목·머리말
+    const w = cp.maxx - cp.minx + 1, h = cp.maxy - cp.miny + 1;
+    // 세뇨(𝄋): 코드 글자보다 훨씬 큰(1.8칸 이상) 덩어리 — 줄 맨 앞 마디 번호 위에 오는 경우가 많음
+    if (h >= 1.8*sp && h <= 3.5*sp && w >= 1.0*sp && w <= 3*sp && w/h > 0.45 && w/h < 1.2){ keep.add(i); segnos.push(cp); return; }
+    if (cp.maxx < left + 3*sp) return;                            // 마디 번호는 따로 처리
+    if (w > 3*sp && run[i] >= 0.85*w){ keep.add(i); return; }     // 볼타 괄호: 곧은 긴 가로선
+    if (h >= 1.2*sp && h <= 3*sp && w >= 1.0*sp && w <= 2.6*sp && w/h > 0.7 && w/h < 1.4 && codaShape(lab, W, cp, i)){ keep.add(i); return; } // 코다 기호(⊕)
+    above.push(i);
+  });
+  // 빠르기 표시(♩ = 180): '=' (짧은 가로 막대 두 개)를 찾아 앞의 음표와 뒤의 숫자까지 남김
+  const ab = comps.map((c, i) => i).filter(i => { const c = comps[i]; return c.dark > 0 && c.maxy < bandTop && c.maxy >= top - 9*sp; });
+  const bars = ab.filter(i => { const c = comps[i], w = c.maxx - c.minx + 1, h = c.maxy - c.miny + 1; return h <= 0.3*sp && w >= 0.6*sp && w <= 2*sp; });
+  bars.forEach(i => bars.forEach(j => {
+    if (j <= i) return; const A = comps[i], B = comps[j];
+    if (Math.abs(A.minx - B.minx) > 2 || Math.abs(A.maxx - B.maxx) > 2) return;
+    const gy = Math.abs(B.miny - A.miny); if (gy < 0.2*sp || gy > 0.9*sp) return;
+    keep.add(i); keep.add(j);
+    const x0 = Math.min(A.minx, B.minx), x1 = Math.max(A.maxx, B.maxx), cy = (A.miny + B.maxy) / 2;
+    // 앞의 음표
+    ab.forEach(k => { const c = comps[k]; if (c.maxx < x0 && x0 - c.maxx <= 2*sp && c.miny <= cy && c.maxy >= cy - 0.5*sp) keep.add(k); });
+    // 뒤의 숫자(가까이 이어지는 것만)
+    let edge = x1, more = true;
+    while (more){ more = false;
+      ab.forEach(k => { const c = comps[k]; if (keep.has(k)) return; const h = c.maxy - c.miny + 1;
+        if (c.minx > edge && c.minx - edge <= 1.6*sp && h <= 2*sp && c.miny <= cy + 0.8*sp && c.maxy >= cy - 0.8*sp){ keep.add(k); edge = Math.max(edge, c.maxx); more = true; } }); }
+  }));
+  // 세뇨 양옆의 점
+  segnos.forEach(S => comps.forEach((c, i) => {
+    if (keep.has(i) || c.dark === 0) return;
+    const cw = c.maxx - c.minx + 1, chh = c.maxy - c.miny + 1;
+    if (cw <= 0.6*sp && chh <= 0.6*sp && c.minx >= S.minx - 0.8*sp && c.maxx <= S.maxx + 0.8*sp && c.miny >= S.miny - 0.3*sp && c.maxy <= S.maxy + 0.3*sp) keep.add(i);
+  }));
+  // 괄호의 세로 고리 바로 오른쪽, 가로선 아래의 번호("1." "2.")
+  [...keep].forEach(bi => { const B = comps[bi]; if (B.maxx - B.minx + 1 <= 3*sp) return;
+    const hooks = [];
+    for (let x = B.minx; x <= B.maxx; x++){ let n = 0; for (let y = B.miny; y <= B.maxy; y++) if (lab[y*W + x] === bi) n++; if (n >= 0.8*sp && (!hooks.length || x - hooks[hooks.length-1] > 2)) hooks.push(x); }
+    above.forEach(i => { const c = comps[i], cw = c.maxx - c.minx + 1, chh = c.maxy - c.miny + 1;
+      if (cw > 1.3*sp || chh > 1.6*sp) return;
+      if (c.miny < B.miny || c.maxy > B.miny + 2.2*sp) return;
+      if (hooks.some(hx => c.minx >= hx && c.maxx <= hx + 6*sp)) keep.add(i); }); });
+  // 글자를 낱말·글귀로 묶어 폭이 넓으면(To Coda, D.S. al Coda, Fine 등) 남김 — 코드는 대개 4.5칸보다 좁음
+  const rest = above.filter(i => !keep.has(i)).sort((a, b) => comps[a].minx - comps[b].minx);
+  const used = new Set();
+  for (const i of rest){
+    if (used.has(i)) continue;
+    const grp = [i]; used.add(i); let x1 = comps[i].maxx, y0 = comps[i].miny, y1 = comps[i].maxy, grew = true;
+    while (grew){ grew = false;
+      for (const j of rest){ if (used.has(j)) continue; const c = comps[j];
+        if (c.minx - x1 <= 0.9*sp && c.minx >= comps[grp[0]].minx && Math.min(y1, c.maxy) - Math.max(y0, c.miny) > 0.2*sp){ grp.push(j); used.add(j); x1 = Math.max(x1, c.maxx); y0 = Math.min(y0, c.miny); y1 = Math.max(y1, c.maxy); grew = true; } } }
+    if (x1 - comps[grp[0]].minx + 1 >= 4.5*sp && grp.length >= 4) grp.forEach(j => keep.add(j));
+  }
+  return keep;
+}
+// 남은 덩어리를 글자 단위 묶음으로 (AI에게 번호 붙여 보여줄 단위)
+function clusterize(c, sp){
+  const W = c.width, H = c.height, ctx = c.getContext('2d', {willReadFrequently:true});
+  const g = grayOf(ctx, W, H);
+  const {lab, comps} = labelComps(g, W, H);
+  const ids = comps.map((cp, i) => i).filter(i => comps[i].dark > 0);
+  const par = new Map(ids.map(i => [i, i]));
+  const find = i => { while (par.get(i) !== i){ par.set(i, par.get(par.get(i))); i = par.get(i); } return i; };
+  const t = 0.35*sp;
+  for (let a = 0; a < ids.length; a++) for (let b = a+1; b < ids.length; b++){
+    const A = comps[ids[a]], B = comps[ids[b]];
+    const gx = Math.max(A.minx, B.minx) - Math.min(A.maxx, B.maxx), gy = Math.max(A.miny, B.miny) - Math.min(A.maxy, B.maxy);
+    if (gx <= t && gy <= t) par.set(find(ids[a]), find(ids[b]));
+  }
+  const groups = new Map();
+  for (const i of ids){
+    const r = find(i), cp = comps[i];
+    let q = groups.get(r); if (!q){ q = {members: [], minx: W, maxx: 0, miny: H, maxy: 0}; groups.set(r, q); }
+    q.members.push(i); q.minx = Math.min(q.minx, cp.minx); q.maxx = Math.max(q.maxx, cp.maxx); q.miny = Math.min(q.miny, cp.miny); q.maxy = Math.max(q.maxy, cp.maxy);
+  }
+  const list = [...groups.values()].sort((a, b) => (a.miny - b.miny) || (a.minx - b.minx));
+  return {g, lab, comps, list, ctx, W, H};
+}
+
+/* ---------- 마디(세로줄) 찾기 ---------- */
+// 드럼 블록에서 오선과 마디 세로줄을 찾아 각 마디의 시작 x를 돌려줌
+function drumGeom(c){
+  const W = c.width, H = c.height, g = grayOf(c.getContext('2d', {willReadFrequently: true}), W, H);
+  const st = detectStaves(g, W, H);
+  if (!st.length) return null;
+  const s = st.reduce((a, b) => (b.right - b.left) > (a.right - a.left) ? b : a);
+  const t = Math.round(s.top), bt = Math.round(s.bot), n = bt - t + 1, sp = s.sp;
+  const lines = [];
+  for (let x = s.left; x <= s.right; x++){
+    let cov = 0; for (let y = t; y <= bt; y++) if (g[y*W + x] < 200) cov++;
+    if (cov >= 0.96*n){ const L = lines[lines.length-1]; if (L && x - L.x1 <= 2) L.x1 = x; else lines.push({x0: x, x1: x}); }
+  }
+  // 겹세로줄·도돌이표는 하나로
+  const grp = [];
+  for (const L of lines){ if (L.x1 - L.x0 > 0.8*sp) continue; const G = grp[grp.length-1]; if (G && L.x0 - G.x1 < 1.0*sp) G.x1 = L.x1; else grp.push({x0: L.x0, x1: L.x1}); }
+  const inner = grp.filter(G => G.x0 > s.left + 1.0*sp && G.x1 < s.right - 1.0*sp);
+  const starts = [s.left, ...inner.map(G => G.x1 + 1)];
+  return {sp, left: s.left, right: s.right, top: s.top, bot: s.bot, starts, bars: grp};
+}
+
+/* ---------- 1단계: PDF 읽기 ---------- */
+let origBytes = null;   // 원본 PDF (프로젝트 저장용)
+async function openFile(f){
+  if (!f) return;
+  if (/\.json$/i.test(f.name) || f.type === 'application/json') return openProject(f);
+  fileName = f.name.replace(/\.pdf$/i, '') || 'score';
+  busy('PDF 여는 중…');
+  try {
+    const bytes = new Uint8Array(await f.arrayBuffer());
+    await renderPdf(bytes);
+    const all = pages.flatMap(p => p.staves);
+    busy(null);
+    if (!all.length){ toast('오선을 찾지 못했어요. 악보 PDF가 맞는지 확인해 주세요.'); return; }
+    drawThumbs(); show(2);
+    // Claude에 로그인돼 있으면 열 때마다 AI가 줄·가사 경계를 확인
+    if ($('aiAuto').checked){ const m = await aiMode(); if (m && m.kind === 'claude') aiRoles(true); }
+  } catch (e){
+    console.error(e); busy(null); toast('PDF를 열지 못했어요: ' + (e && e.message || e));
+  }
+}
+async function renderPdf(bytes){
+    origBytes = bytes.slice();
+    const doc = await openPdfDoc(bytes);
+    pages = [];
+    for (let n = 1; n <= doc.numPages; n++){
+      busy(`페이지 분석 중… ${n} / ${doc.numPages}`);
+      const pg = await doc.getPage(n);
+      const v1 = pg.getViewport({scale:1});
+      const vp = pg.getViewport({scale: TARGET_W / v1.width});
+      const canvas = document.createElement('canvas'); canvas.width = Math.round(vp.width); canvas.height = Math.round(vp.height);
+      const ctx = canvas.getContext('2d', {willReadFrequently:true});
+      ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+      await pg.render({canvasContext: ctx, canvas, viewport: vp, background: 'white'}).promise;
+      const W = canvas.width, H = canvas.height, g = grayOf(ctx, W, H);
+      const p = {canvas, g, W, H, n};
+      p.staves = detectStaves(g, W, H);
+      computeBounds(p);
+      pages.push(p);
+      await new Promise(r => setTimeout(r));
+    }
+    // 노래 줄을 하나도 못 찾았는데 보표가 짝수 개면 위/아래 번갈아 가정
+    const all = pages.flatMap(p => p.staves);
+    if (all.length >= 2 && !all.some(s => s.role === 'vocal')) all.forEach((s, i) => s.role = i % 2 ? 'drum' : 'vocal');
+}
+
+/* ---------- 프로젝트 저장·불러오기 ---------- */
+const toDataURL = blob => new Promise(r => { const f = new FileReader(); f.onload = () => r(String(f.result)); f.readAsDataURL(blob); });
+const canvasURL = c => new Promise(r => c.toBlob(b => toDataURL(b).then(r), 'image/png'));
+function b64ToBytes(u){ const bin = atob(u.slice(u.indexOf(',') + 1)); const a = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) a[i] = bin.charCodeAt(i); return a; }
+function urlToCanvas(u){
+  return new Promise((res, rej) => { const im = new Image(); im.onload = () => {
+    const c = document.createElement('canvas'); c.width = im.naturalWidth; c.height = im.naturalHeight;
+    c.getContext('2d', {willReadFrequently: true}).drawImage(im, 0, 0); res(c); }; im.onerror = rej; im.src = u; });
+}
+async function saveProject(){
+  if (!origBytes && !blocks.length){ toast('저장할 작업이 없어요.'); return; }
+  busy('프로젝트 저장 중…');
+  try {
+    const proj = {app: 'drum-only', ver: 1, appVersion: '1.9', savedAt: new Date().toISOString(), fileName,
+      opts: Object.assign(textOpts(), {lyricsBelow: $('lyricsBelow').checked, keepTitle: $('keepTitle').checked, dropFoot: $('dropFoot').checked, gap: +$('gap').value, margin: +$('margin').value}),
+      pdf: origBytes ? await toDataURL(new Blob([origBytes], {type: 'application/pdf'})) : null,
+      roles: pages.map(p => p.staves.map(s => s.role)),
+      manual: pages.map(p => p.manual || {}),
+      struct: struct && struct.by === 'user' ? struct : null,
+      blocks: []};
+    for (const b of blocks){
+      proj.blocks.push({kind: b.kind, unit: b.unit, del: b.del, sp: b.sp || null, page: b.page || null,
+        img: await canvasURL(b.canvas), src: b.src ? await canvasURL(b.src) : null});
+    }
+    const data = JSON.stringify(proj), name = `${fileName}_드럼프로젝트.json`;
+    busy(null);
+    if (downloads){
+      try { await downloads.save({filename: name, data: new Blob([data], {type: 'application/json'})}); toast('프로젝트를 저장했어요.'); }
+      catch (e){ if (e && e.code !== 'declined') toast('저장하지 못했어요: ' + (e.message || e.code)); }
+    } else {
+      const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([data], {type: 'application/json'})); a.download = name;
+      document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+    }
+  } catch (e){ console.error(e); busy(null); toast('프로젝트를 저장하지 못했어요: ' + (e && e.message || e)); }
+}
+async function openProject(f){
+  busy('프로젝트 여는 중…');
+  try {
+    const proj = JSON.parse(await f.text());
+    if (!proj || proj.app !== 'drum-only') throw new Error('이 앱에서 저장한 프로젝트 파일이 아니에요');
+    resetAll(true);
+    fileName = String(proj.fileName || 'score');
+    const o = proj.opts || {};
+    [['optNums','nums'],['optChords','chords'],['optLyrics','lyrics'],['lyricsBelow','lyricsBelow'],['keepTitle','keepTitle'],['dropFoot','dropFoot']].forEach(([id, k]) => { if (typeof o[k] === 'boolean') $(id).checked = o[k]; });
+    if (o.gap != null) $('gap').value = o.gap; if (o.margin != null) $('margin').value = o.margin;
+    if (proj.pdf){
+      await renderPdf(b64ToBytes(proj.pdf));
+      (proj.manual || []).forEach((m, i) => { if (pages[i] && m && typeof m === 'object'){ pages[i].manual = {}; for (const k in m) if (Number.isFinite(+m[k])) pages[i].manual[k] = +m[k]; } });
+      (proj.roles || []).forEach((rs, i) => { const p = pages[i]; if (p) rs.forEach((r, k) => { if (p.staves[k] && ['vocal','drum','skip'].includes(r)) p.staves[k].role = r; }); });
+    }
+    busy('작업 내용 복원 중…');
+    blocks = []; let id = 0;
+    for (const sb of proj.blocks || []){
+      const canvas = await urlToCanvas(sb.img);
+      const b = {id: id++, canvas, kind: String(sb.kind), unit: sb.unit, del: !!sb.del};
+      if (sb.src){ b.src = await urlToCanvas(sb.src); b.sp = +sb.sp; b.page = sb.page; }
+      blocks.push(b);
+    }
+    busy(null);
+    if (proj.struct && Array.isArray(proj.struct.repeats)) struct = proj.struct;
+    if (blocks.length){ layout(); show(3); }
+    else if (pages.length){ drawThumbs(); show(2); }
+    else toast('프로젝트에 내용이 없어요.');
+    toast(`'${fileName}' 프로젝트를 불러왔어요.`);
+  } catch (e){ console.error(e); busy(null); toast('프로젝트를 열지 못했어요: ' + (e && e.message || e)); }
+}
+
+const COL = {vocal:'#d2362b', drum:'#1f5fbf', skip:'#8a8d94'};
+function drawThumb(p, c){
+  computeBounds(p);
+  const s = c.width / p.W; c.height = Math.round(p.H * s);
+  const x = c.getContext('2d'); x.drawImage(p.canvas, 0, 0, c.width, c.height);
+  p.staves.forEach((st, i) => {
+    const y0 = p.bounds[i]*s, y1 = p.bounds[i+1]*s;
+    x.fillStyle = COL[st.role] + (st.role === 'skip' ? '55' : '22'); x.fillRect(0, y0, c.width, y1 - y0);
+    x.strokeStyle = COL[st.role]; x.lineWidth = 2;
+    x.strokeRect(st.left*s - 3, (st.top - st.sp)*s, (st.right - st.left)*s + 6, (st.bot - st.top + 2*st.sp)*s);
+  });
+  // 경계선(끌어서 옮길 수 있음)
+  p.bounds.forEach((by, k) => {
+    const y = by*s, man = p.manual && (k in p.manual);
+    x.save(); x.setLineDash([8, 5]); x.strokeStyle = man ? '#6b4bd6' : '#16181d'; x.lineWidth = 2;
+    x.beginPath(); x.moveTo(0, y); x.lineTo(c.width, y); x.stroke(); x.restore();
+    x.fillStyle = man ? '#6b4bd6' : '#16181d'; x.beginPath(); x.roundRect ? x.roundRect(c.width - 46, y - 9, 42, 18, 9) : x.rect(c.width - 46, y - 9, 42, 18); x.fill();
+    x.fillStyle = '#fff'; x.font = 'bold 12px sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('⇕', c.width - 25, y + 1);
+  });
+}
+// 경계선 k를 움직일 수 있는 범위: 위아래 보표의 오선을 넘지 않게
+function boundLimits(p, k){
+  const st = p.staves, lo = k > 0 ? st[k-1].bot + 2 : 0, hi = k < st.length ? st[k].top - 2 : p.H;
+  return [lo, hi];
+}
+function drawThumbs(){
+  const box = $('thumbs'); box.innerHTML = '';
+  pages.forEach(p => {
+    const d = document.createElement('div'); d.className = 'thumb';
+    const c = document.createElement('canvas'); c.width = $('thumbs').classList.contains('big') ? 1100 : 520;
+    const cap = document.createElement('small');
+    const v = p.staves.filter(s => s.role === 'vocal').length, dr = p.staves.filter(s => s.role === 'drum').length;
+    cap.textContent = `${p.n}쪽 · 노래 ${v}줄 · 드럼 ${dr}줄`;
+    d.append(c, cap); box.appendChild(d); drawThumb(p, c);
+    // 경계선 끌기
+    let drag = -1, moved = false;
+    const yOf = e => { const r = c.getBoundingClientRect(); return (e.clientY - r.top) / r.height * p.H; };
+    const near = e => { const r = c.getBoundingClientRect(), tol = 10 / r.height * p.H, y = yOf(e);
+      let best = -1, bd = tol; p.bounds.forEach((by, k) => { const d = Math.abs(by - y); if (d <= bd){ bd = d; best = k; } }); return best; };
+    c.addEventListener('pointerdown', e => { const k = near(e); if (k < 0) return; drag = k; moved = false; c.setPointerCapture(e.pointerId); e.preventDefault(); });
+    c.addEventListener('pointermove', e => {
+      if (drag < 0){ c.style.cursor = near(e) >= 0 ? 'ns-resize' : 'pointer'; return; }
+      const [lo, hi] = boundLimits(p, drag); const y = Math.max(lo, Math.min(hi, Math.round(yOf(e))));
+      p.manual = p.manual || {}; p.manual[drag] = y; moved = true; drawThumb(p, c);
+    });
+    const endDrag = () => { if (drag >= 0 && moved) c.dataset.justDragged = '1'; drag = -1; };
+    c.addEventListener('pointerup', endDrag); c.addEventListener('pointercancel', endDrag);
+    c.addEventListener('dblclick', e => { const k = near(e); if (k >= 0 && p.manual && k in p.manual){ delete p.manual[k]; drawThumb(p, c); toast('경계선을 자동 위치로 되돌렸어요.'); } });
+    c.addEventListener('click', e => {
+      if (c.dataset.justDragged){ delete c.dataset.justDragged; return; }
+      if (near(e) >= 0) return;
+      const r = c.getBoundingClientRect(), y = (e.clientY - r.top) / r.height * p.H;
+      const i = p.staves.findIndex((s, k) => y >= p.bounds[k] && y < p.bounds[k+1]);
+      if (i < 0) return;
+      const s = p.staves[i]; s.role = s.role === 'vocal' ? 'drum' : s.role === 'drum' ? 'skip' : 'vocal';
+      drawThumb(p, c);
+      cap.textContent = `${p.n}쪽 · 노래 ${p.staves.filter(s => s.role === 'vocal').length}줄 · 드럼 ${p.staves.filter(s => s.role === 'drum').length}줄`;
+    });
+  });
+}
+
+// 노래 줄의 마디 수(드럼이 쉬는 줄을 마디 번호에 넣으려고)
+function vocalMeasures(p, s){
+  try { const G = geo2(crop(p, s.top - 2.5*s.sp, s.bot + 2.5*s.sp)); return G ? G.count : 0; } catch(e){ return 0; }
+}
+/* ---------- 2단계: 블록 만들기 ---------- */
+async function build(){
+  busy('정리하는 중…'); await new Promise(r => setTimeout(r, 30));
+  blocks = []; undoStack = []; let unit = 0, id = 0;
+  const keepTitle = $('keepTitle').checked, dropFoot = $('dropFoot').checked, topt = textOpts(), lyricsBelow = $('lyricsBelow').checked;
+  const add = (canvas, kind, u, extra) => { if (canvas) blocks.push(Object.assign({id: id++, canvas, kind, unit: u, del: false}, extra)); };
+  for (const p of pages){
+    busy(`정리하는 중… ${p.n} / ${pages.length}쪽`); await new Promise(r => setTimeout(r));
+    computeBounds(p);
+    const sp0 = p.staves.length ? p.staves[0].sp : 10;
+    if (!p.staves.length){ if (!dropFoot) add(squeeze(crop(p, 0, p.H), Math.round(sp0), -1), 'other', unit++); continue; }
+    const head = p.bounds[0], foot = p.bounds[p.bounds.length-1];
+    if (head > 4 && (p.n === 1 ? keepTitle : !dropFoot)) add(squeeze(crop(p, 0, head), Math.round(sp0*0.6), Math.round(sp0*2)), 'header', unit++);
+    let prevVocal = false, pending = null;   // prevVocal: 지금 줄(시스템)의 단위 번호 / pending: 마지막 드럼 아래에 붙일 가사 블록
+    const flush = () => { if (pending){ add(pending.canvas, 'lyrics', pending.unit, pending.extra); pending = null; } };
+    const cut = (c, a, b) => { const o = document.createElement('canvas'); o.width = c.width; o.height = Math.max(1, b - a);
+      o.getContext('2d', {willReadFrequently: true}).drawImage(c, 0, a, c.width, b - a, 0, 0, c.width, b - a); return o; };
+    p.staves.forEach((s, i) => {
+      const y0 = p.bounds[i], y1 = p.bounds[i+1];
+      if (s.role === 'skip'){ flush(); prevVocal = false; return; }
+      if (s.role === 'vocal'){
+        flush();
+        const c = crop(p, y0, y1);
+        eraseVocal(c, s.top - y0, s.bot - y0, s.sp, s.left, topt);
+        const u = unit++, pad = Math.round(s.sp*0.4), gap = Math.round(s.sp*0.6);
+        if (lyricsBelow){
+          // 오선 자리 가운데에서 잘라 위(마디 번호·코드)와 아래(가사)로 나눔
+          const mid = Math.round((s.top + s.bot) / 2 - y0);
+          const up = cut(c, 0, mid), lo = cut(c, mid, c.height);
+          add(squeeze(up, pad, gap), 'text', u, {src: up, sp: s.sp, page: p.n, sy: s.top, vmeas: vocalMeasures(p, s)});
+          const lq = squeeze(lo, pad, gap);
+          if (lq) pending = {canvas: lq, unit: u, extra: {src: lo, sp: s.sp, page: p.n}};
+        } else add(squeeze(c, pad, gap), 'text', u, {src: c, sp: s.sp, page: p.n, sy: s.top, vmeas: vocalMeasures(p, s)});
+        prevVocal = u; return;
+      }
+      const u = prevVocal !== false ? prevVocal : unit++;
+      // AI가 원래 마디 번호를 읽을 수 있게 원본(노래 줄 포함) 축소본을 보관
+      const oy0 = (prevVocal !== false && i > 0 && p.staves[i-1].role === 'vocal') ? p.bounds[i-1] : y0, sc = 1100 / p.W;
+      const orig = document.createElement('canvas'); orig.width = 1100; orig.height = Math.max(1, Math.round((y1 - oy0)*sc));
+      orig.getContext('2d').drawImage(p.canvas, 0, oy0, p.W, y1 - oy0, 0, 0, orig.width, orig.height);
+      const dc = crop(p, y0, y1);
+      clearStaffSides(dc, s.top - y0, s.bot - y0, s.left, s.sp);
+      add(squeeze(dc, Math.round(s.sp*0.6), -1), 'drum', u, {orig, dpage: p.n, dsy: s.top});
+      // 다음 보표도 드럼이면(예: 2x Only 줄) 같은 줄로 묶고 가사는 마지막 드럼 아래에
+      const nx = p.staves[i+1];
+      if (nx && nx.role === 'drum' && prevVocal !== false) return;
+      flush();
+      prevVocal = false;
+    });
+    flush();
+    if (foot < p.H - 4 && !dropFoot) add(squeeze(crop(p, foot, p.H), Math.round(sp0*0.6), Math.round(sp0*2)), 'footer', unit++);
+  }
+  busy(null);
+  struct = null; unrCache = null; if (view !== 'repeat') setView('repeat');
+  layout(); show(3);
+}
+
+/* ---------- 3단계: 배치·편집 ---------- */
+const KIND = {text:'마디 번호·코드', lyrics:'가사', num:'마디 번호', drum:'드럼', header:'제목', footer:'꼬리말', other:'기타'};
+let laid = [];  // [[{b,y,h}]]
+function layout(){
+  const gap = +$('gap').value, m = +$('margin').value;
+  const live = view === 'unroll' && unrCache ? unrCache : blocks.filter(b => !b.del);
+  const units = [];
+  live.forEach(b => { const last = units[units.length-1]; if (last && last.u === b.unit) last.items.push(b); else units.push({u: b.unit, items: [b]}); });
+  laid = []; let page = [], y = m;
+  for (const un of units){
+    const hs = un.items.map(b => b.canvas.height * A4W / b.canvas.width);
+    const total = hs.reduce((a,b) => a+b, 0);
+    if (page.length && y + total > A4H - m){ laid.push(page); page = []; y = m; }
+    un.items.forEach((b, k) => { page.push({b, y, h: hs[k]}); y += hs[k]; });
+    y += gap;
+  }
+  if (page.length) laid.push(page);
+  render();
+}
+
+function render(){
+  const box = $('pages'); box.innerHTML = '';
+  box.classList.toggle('erase', eraseMode);
+  laid.forEach((pg, pi) => {
+    const d = document.createElement('div'); d.className = 'page';
+    const no = document.createElement('span'); no.className = 'no'; no.textContent = `${pi+1} / ${laid.length}`; d.appendChild(no);
+    pg.forEach(({b, y, h}) => {
+      const e = document.createElement('div'); e.className = 'blk';
+      e.style.top = (y / A4H * 100) + '%'; e.style.height = (h / A4H * 100) + '%';
+      const tag = document.createElement('span'); tag.className = 'tag'; tag.textContent = KIND[b.kind] || '';
+      const x = document.createElement('button'); x.className = 'x'; x.textContent = '삭제'; x.setAttribute('aria-label', (KIND[b.kind] || '블록') + ' 삭제');
+      x.addEventListener('click', ev => { ev.stopPropagation(); b.del = true; undoStack.push({t:'del', b}); updUndo(); layout(); });
+      if (view === 'unroll') e.append(b.canvas, tag); else { e.append(b.canvas, tag, x); bindErase(e, b); }
+      d.appendChild(e);
+    });
+    box.appendChild(d);
+  });
+  const before = pages.length;
+  $('count').textContent = `원본 ${before}쪽 → ${laid.length}쪽`;
+}
+
+function bindErase(el, b){
+  let start = null, sel = null;
+  el.addEventListener('pointerdown', e => {
+    if (!eraseMode || e.button !== 0) return;
+    e.preventDefault(); el.setPointerCapture(e.pointerId);
+    const r = el.getBoundingClientRect(); start = {x: e.clientX - r.left, y: e.clientY - r.top, r};
+    sel = document.createElement('div'); sel.className = 'sel'; el.appendChild(sel); move(e);
+  });
+  const rect = e => {
+    const r = start.r, x = Math.max(0, Math.min(r.width, e.clientX - r.left)), y = Math.max(0, Math.min(r.height, e.clientY - r.top));
+    return {x0: Math.min(x, start.x), y0: Math.min(y, start.y), x1: Math.max(x, start.x), y1: Math.max(y, start.y), r};
+  };
+  function move(e){ if (!start) return; const q = rect(e); Object.assign(sel.style, {left: q.x0+'px', top: q.y0+'px', width: (q.x1-q.x0)+'px', height: (q.y1-q.y0)+'px'}); }
+  el.addEventListener('pointermove', move);
+  el.addEventListener('pointerup', e => {
+    if (!start) return; const q = rect(e); start = null; sel.remove();
+    if (q.x1 - q.x0 < 3 || q.y1 - q.y0 < 3) return;
+    const sx = b.canvas.width / q.r.width, sy = b.canvas.height / q.r.height;
+    const X = Math.floor(q.x0*sx), Y = Math.floor(q.y0*sy), Wd = Math.ceil((q.x1-q.x0)*sx), Hd = Math.ceil((q.y1-q.y0)*sy);
+    const ctx = b.canvas.getContext('2d', {willReadFrequently:true});
+    undoStack.push({t:'erase', b, X, Y, data: ctx.getImageData(X, Y, Wd, Hd)}); updUndo();
+    ctx.fillStyle = '#fff'; ctx.fillRect(X, Y, Wd, Hd);
+  });
+  el.addEventListener('pointercancel', () => { start = null; if (sel) sel.remove(); });
+}
+
+function updUndo(){ $('undo').disabled = !undoStack.length; }
+function undo(){
+  const a = undoStack.pop(); if (!a) return;
+  if (a.t === 'del'){ a.b.del = false; layout(); }
+  else if (a.t === 'snap'){ blocks = a.list; a.items.forEach(it => { it.b.canvas = it.canvas; it.b.src = it.src; it.b.del = it.del; }); layout(); }
+  else if (a.t === 'ai'){ a.items.forEach(it => { it.b.canvas = it.canvas; it.b.src = it.src; it.b.del = it.del; }); layout(); }
+  else a.b.canvas.getContext('2d').putImageData(a.data, a.X, a.Y);
+  updUndo();
+}
+
+/* ---------- AI 연결 ----------
+   claude.ai 안: 보는 사람의 Claude 계정(sample 기능)
+   GitHub 등 바깥: 사용자가 넣은 Anthropic API 키로 직접 호출 */
+const LS = {get(k){ try { return localStorage.getItem(k) || ''; } catch(e){ return ''; } }, set(k, v){ try { v ? localStorage.setItem(k, v) : localStorage.removeItem(k); } catch(e){} }};
+const DEFAULT_MODEL = 'claude-sonnet-5-5';
+let samplePromise = (window.claude && claude.use) ? claude.use('sample').catch(() => null) : Promise.resolve(null);
+let aiCtl = null;
+
+async function aiMode(){
+  const s = await samplePromise;
+  if (s){ const lim = await s.limits().catch(() => null); if (lim && lim.images) return {kind: 'claude', s, max: Math.max(1, Math.min(lim.images.maxCount, 6))}; }
+  if (LS.get('dro_key')) return {kind: 'api', max: 6};
+  return null;
+}
+function parseJSON(t){
+  try { return JSON.parse(t); } catch(e){}
+  const m = t.match(/```(?:json)?\s*([\s\S]*?)```/); if (m) try { return JSON.parse(m[1]); } catch(e){}
+  const a = t.indexOf('{'), b = t.lastIndexOf('}'); if (a >= 0 && b > a) return JSON.parse(t.slice(a, b+1));
+  throw new Error('AI 답을 읽지 못했어요');
+}
+const blobB64 = b => new Promise(r => { const f = new FileReader(); f.onload = () => r(String(f.result).split(',')[1]); f.readAsDataURL(b); });
+async function askAI(mode, prompt, blobs, signal){
+  if (mode.kind === 'claude') return mode.s.json(prompt, {images: blobs, signal, modelTier: 'default'});
+  const content = [];
+  for (const b of blobs) content.push({type: 'image', source: {type: 'base64', media_type: 'image/png', data: await blobB64(b)}});
+  content.push({type: 'text', text: prompt + '\n\nReply with only the JSON object.'});
+  const r = await fetch('https://api.anthropic.com/v1/messages', {method: 'POST', signal, headers: {
+    'content-type': 'application/json', 'x-api-key': LS.get('dro_key'), 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true'},
+    body: JSON.stringify({model: LS.get('dro_model') || DEFAULT_MODEL, max_tokens: 4000, messages: [{role: 'user', content}]})});
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error((j.error && j.error.message) || ('API 오류 ' + r.status));
+  return parseJSON((j.content || []).filter(x => x.type === 'text').map(x => x.text).join(''));
+}
+const toPng = c => new Promise(r => c.toBlob(r, 'image/png'));
+function aiErr(e){
+  if (!e) return '알 수 없는 오류';
+  if (e.code === 'cancelled' || e.name === 'AbortError') return null;
+  if (e.code === 'not_granted') return 'Claude 사용을 허락하지 않아 AI 정리를 쓸 수 없어요.';
+  if (e.code === 'rate_limited') return '요청이 많아요. 잠시 후 다시 눌러 주세요.';
+  return 'AI 오류: ' + (e.message || e.code || e);
+}
+async function needMode(){
+  const m = await aiMode();
+  if (!m){ openSettings(true); return null; }
+  return m;
+}
+function aiBusy(msg){ busy(msg); $('stopAI').classList.toggle('hide', !msg); }
+
+// 1) 줄 역할 판단: 페이지마다 보표에 번호를 붙여 보여줌
+// 노래 보표 아래에서 자를 수 있는 후보 줄(빈 줄들의 가운데)
+function cutCandidates(p, i){
+  const st = p.staves, sv = st[i], sd = st[i+1], g = p.g, W = p.W, sp = sv.sp;
+  const xs = Math.round(Math.min(sv.left, sd.left) + 0.6*sp), a = Math.ceil(sv.bot + 0.5*sp), b = Math.floor(sd.top - 0.3*sp);
+  const out = []; let s0 = -1;
+  for (let y = a; y <= b + 1; y++){
+    let c = 0; if (y <= b){ const o = y*W; for (let x = xs; x < W; x++) if (g[o+x] < DARK) c++; }
+    const empty = y <= b && c <= Math.max(1, W*0.002);
+    if (empty){ if (s0 < 0) s0 = y; } else if (s0 >= 0){ out.push(Math.round((s0 + y - 1) / 2)); s0 = -1; }
+  }
+  const cur = p.bounds[i+1];
+  if (!out.some(y => Math.abs(y - cur) < 3)) out.push(cur);
+  out.sort((u, v) => u - v);
+  // 너무 촘촘하면 솎아냄
+  const thin = []; out.forEach(y => { if (!thin.length || y - thin[thin.length-1] >= 0.5*sp) thin.push(y); });
+  return thin.slice(-8);
+}
+// 1) AI로 줄 확인: 보표 역할 + 노래 줄마다 '마지막 가사 줄 바로 아래' 자를 곳
+async function aiRoles(silent){
+  const mode = await needMode(); if (!mode) return;
+  aiCtl = new AbortController(); let changed = 0, moved = 0;
+  try {
+    for (const p of pages){
+      if (!p.staves.length) continue;
+      aiBusy(`AI가 줄과 가사 위치를 살펴보는 중… ${p.n} / ${pages.length}쪽`);
+      computeBounds(p);
+      const sc = 1100 / p.W, L = 60, Rm = 70, c = document.createElement('canvas'); c.width = L + 1100 + Rm; c.height = Math.round(p.H*sc);
+      const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(p.canvas, L, 0, 1100, c.height);
+      p.staves.forEach((s, i) => {
+        const y = (s.top + s.bot) / 2 * sc;
+        x.strokeStyle = '#e00'; x.lineWidth = 2; x.strokeRect(L + s.left*sc - 4, (s.top - 0.8*s.sp)*sc, (s.right - s.left)*sc + 8, (s.bot - s.top + 1.6*s.sp)*sc);
+        x.fillStyle = '#e00'; x.beginPath(); x.arc(28, y, 18, 0, 7); x.fill();
+        x.fillStyle = '#fff'; x.font = 'bold 20px sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(String(i+1), 28, y);
+      });
+      // 후보 자르는 줄: 노래 보표(지금 표시 기준) 아래마다 A, B, C…
+      const cands = {}, COLS = ['#0a7d32', '#1f5fbf', '#b5179e', '#e07a00', '#0097a7', '#6b4bd6', '#8d6e00', '#c62828'];
+      p.staves.forEach((s, i) => {
+        if (s.role !== 'vocal' || !p.staves[i+1]) return;
+        const ys = cutCandidates(p, i); cands[i+1] = ys;
+        ys.forEach((yy, k) => {
+          const Y = yy*sc, col = COLS[k % COLS.length], tag = (i+1) + String.fromCharCode(65 + k);
+          x.save(); x.setLineDash([6, 4]); x.strokeStyle = col; x.lineWidth = 1.5; x.beginPath(); x.moveTo(L, Y); x.lineTo(L + 1100, Y); x.stroke(); x.restore();
+          x.fillStyle = col; x.fillRect(L + 1100 + 4, Y - 9, Rm - 8, 18);
+          x.fillStyle = '#fff'; x.font = 'bold 13px sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(tag, L + 1100 + Rm/2, Y + 1);
+        });
+      });
+      const vocals = Object.keys(cands);
+      const prompt = `This is one page of a Korean band drum score. Each 5-line staff is outlined in red and numbered in a red circle on the left (1 to ${p.staves.length}).
+Task 1 — for each numbered staff decide its role:
+- "vocal": melody/vocal staff (treble clef, pitched notes, lyrics under it, chord names above)
+- "drum": drum staff (percussion clef with two vertical bars, x note heads; there can be two drum staves in one system, e.g. "2x Only")
+- "other": any other instrument staff a drummer does not need
+Task 2 — under each vocal staff there are dashed candidate cut lines labelled on the right (e.g. ${vocals.length ? vocals[0] + 'A, ' + vocals[0] + 'B' : '1A, 1B'}…). The app will move EVERYTHING between the vocal staff and the chosen line (all lyric lines: 1st verse, 2nd verse, 3rd verse…) to below the drums, and everything under the chosen line stays with the drum staff (drum notes, accents, "Closed H.H", "<2x Only>" and similar drum instructions).
+For each vocal staff choose the label of the line that is directly BELOW its LAST lyric line and ABOVE any drum notation or drum instruction text. ${vocals.length ? 'Vocal staves with candidates: ' + vocals.join(', ') + '.' : ''}
+Reply with JSON only: {"roles":{"1":"vocal","2":"drum"},"cuts":{"1":"1C"}}`;
+      const res = await askAI(mode, prompt, [await toPng(c)], aiCtl.signal);
+      const roles = res && res.roles || {}, cuts = res && res.cuts || {};
+      p.staves.forEach((s, i) => {
+        const r = String(roles[i+1] || roles[String(i+1)] || '').toLowerCase();
+        const nr = r === 'vocal' ? 'vocal' : r === 'drum' ? 'drum' : r === 'other' ? 'skip' : s.role;
+        if (nr !== s.role){ s.role = nr; changed++; }
+      });
+      for (const key of Object.keys(cuts)){
+        const lab = String(cuts[key] || '').trim().toUpperCase(), m = lab.match(/^(\d+)([A-Z])$/);
+        if (!m) continue;
+        const si = +m[1], k = m[2].charCodeAt(0) - 65, ys = cands[si];
+        if (!ys || ys[k] == null || !p.staves[si-1] || p.staves[si-1].role !== 'vocal') continue;
+        p.manual = p.manual || {};
+        if (Math.abs((p.bounds[si] || 0) - ys[k]) > 1){ p.manual[si] = ys[k]; moved++; }
+      }
+    }
+    aiBusy(null); drawThumbs();
+    const msg = (changed || moved) ? `AI가 ${changed ? changed + '줄의 역할을 바꾸고 ' : ''}${moved ? moved + '곳의 가사 경계를 옮겼어요' : '확인했어요'}. 보라색 점선이 AI가 옮긴 곳이에요.` : 'AI도 지금 표시가 맞다고 봤어요.';
+    toast(msg);
+  } catch (e){ aiBusy(null); drawThumbs(); const m = aiErr(e); if (m) toast(m); }
+}
+
+// 2) 찌꺼기 정리: 지운 뒤 남은 덩어리에 번호를 붙여 보여주고, 악보 기호 조각만 골라 지움
+function annotate(cl, idBase){
+  const SC = 1.5, c = document.createElement('canvas');
+  // 잉크가 있는 세로 범위만
+  let y0 = cl.H, y1 = 0; cl.list.forEach(q => { y0 = Math.min(y0, q.miny); y1 = Math.max(y1, q.maxy); });
+  y0 = Math.max(0, y0 - 24); y1 = Math.min(cl.H, y1 + 8);
+  c.width = Math.round(cl.W*SC); c.height = Math.round((y1 - y0)*SC);
+  const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height);
+  x.drawImage(cl.ctx.canvas, 0, y0, cl.W, y1 - y0, 0, 0, c.width, c.height);
+  x.font = 'bold 13px sans-serif'; x.textBaseline = 'bottom';
+  cl.list.forEach((q, i) => {
+    const X = q.minx*SC - 2, Y = (q.miny - y0)*SC - 2, w = (q.maxx - q.minx + 1)*SC + 4, h = (q.maxy - q.miny + 1)*SC + 4;
+    x.strokeStyle = '#e00'; x.lineWidth = 1; x.strokeRect(X, Y, w, h);
+    const t = String(idBase + i), tw = x.measureText(t).width + 4;
+    x.fillStyle = '#0050d0'; x.fillRect(X, Y - 15, tw, 15); x.fillStyle = '#fff'; x.fillText(t, X + 2, Y);
+  });
+  return c;
+}
+async function aiClean(){
+  const mode = await needMode(); if (!mode) return;
+  const targets = blocks.filter(b => !b.del && (b.kind === 'text' || b.kind === 'lyrics') && b.src);
+  if (!targets.length){ toast('정리할 코드·가사 줄이 없어요.'); return; }
+  aiCtl = new AbortController();
+  const items = targets.map(b => ({b, canvas: b.canvas, src: b.src, del: b.del}));
+  let dropped = 0;
+  try {
+    for (let k = 0; k < targets.length; k += mode.max){
+      aiBusy(`AI가 남은 조각을 살펴보는 중… ${Math.min(k + mode.max, targets.length)} / ${targets.length}줄`);
+      const chunk = targets.slice(k, k + mode.max), work = [], imgs = []; let id = 1;
+      for (const b of chunk){
+        const src = document.createElement('canvas'); src.width = b.src.width; src.height = b.src.height;
+        src.getContext('2d', {willReadFrequently: true}).drawImage(b.src, 0, 0);
+        const cl = clusterize(src, b.sp);
+        if (!cl.list.length){ work.push({b, cl, base: id}); continue; }
+        work.push({b, cl, base: id}); imgs.push(await toPng(annotate(cl, id))); id += cl.list.length;
+      }
+      if (!imgs.length) continue;
+      const o = textOpts();
+      const keepL = ['navigation and structure marks (To Coda, Coda sign ⊕, Segno sign, D.S./D.C. al Coda/Fine, Fine, 1st/2nd ending brackets with their numbers "1." "2.", repeat counts, rehearsal letters)', o.nums && 'measure numbers', o.chords && 'chord symbols (e.g. G, D/F#, Em7, Dsus4, C/E, N.C.)', o.lyrics && 'lyrics (Korean or English syllables, the hyphens/dashes between lyric syllables, and lyric extender lines)', 'section/rehearsal labels and tempo/expression words'].filter(Boolean);
+      const dropL = [!o.nums && 'measure numbers', !o.chords && 'chord symbols (letters A-G with suffixes like m, 7, sus4, /F#, written above where the staff was) — but keep ending numbers like "1." "2." and Coda/Segno signs even if a chord is written right next to them', !o.lyrics && 'lyrics'].filter(Boolean);
+      const prompt = `These ${imgs.length} images are strips from a Korean band score. The vocal staff (5 lines and its notes) has already been erased, so what should remain is only TEXT for a drummer: ${keepL.join(', ')}.
+Every remaining ink piece is outlined with a thin red box and has a blue number tag (ids 1–${id - 1}).
+Find the ids that are LEFTOVER MUSIC NOTATION rather than text: pieces of clefs, slurs/ties/arcs, note heads, stems, flags, beams, rests, augmentation dots, accidentals (#, b)${o.chords ? ' not part of a chord name' : ''}, ledger lines, key or time signature pieces, tuplet numbers, fermatas, random specks.${dropL.length ? `
+The user also does NOT want these, so include their ids too: ${dropL.join('; ')}.` : ''}
+When unsure, keep it (do not list it).${o.chords ? ' A sharp or flat right after a chord letter is part of the chord.' : ''}
+Reply with JSON only: {"drop":[ids]}`;
+      const res = await askAI(mode, prompt, imgs, aiCtl.signal);
+      const drop = new Set((res && res.drop || []).map(Number));
+      for (const w of work){
+        if (!w.cl.list.length) continue;
+        const kill = new Uint8Array(w.cl.comps.length); let any = false;
+        w.cl.list.forEach((q, i) => { if (drop.has(w.base + i)){ q.members.forEach(m => kill[m] = 1); any = true; dropped++; } });
+        if (!any) continue;
+        whiten(w.cl.ctx, w.cl.W, w.cl.H, w.cl.g, w.cl.lab, kill, Math.round(w.b.sp*0.2));
+        w.b.src = w.cl.ctx.canvas;
+        const sq = squeeze(w.cl.ctx.canvas, Math.round(w.b.sp*0.4), Math.round(w.b.sp*0.6));
+        if (sq) w.b.canvas = sq; else w.b.del = true;
+      }
+    }
+    undoStack.push({t: 'ai', items}); updUndo();
+    aiBusy(null); layout();
+    toast(dropped ? `AI가 악보 조각 ${dropped}개를 지웠어요. 되돌리기로 취소할 수 있어요.` : 'AI가 지울 조각을 찾지 못했어요.');
+  } catch (e){
+    // 일부만 처리됐어도 되돌릴 수 있게
+    undoStack.push({t: 'ai', items}); updUndo(); aiBusy(null); layout();
+    const m = aiErr(e); if (m) toast(m);
+  }
+}
+
+/* ---------- 마디 번호 정리 ---------- */
+const snapshot = () => ({t: 'snap', list: blocks.slice(), items: blocks.map(b => ({b, canvas: b.canvas, src: b.src, del: b.del}))});
+function unitsWithDrum(){
+  const out = [], seen = new Map();
+  for (const b of blocks){
+    if (b.del) continue;
+    let u = seen.get(b.unit); if (!u){ u = {unit: b.unit, items: []}; seen.set(b.unit, u); out.push(u); }
+    u.items.push(b);
+  }
+  return out.map(u => ({...u, drum: u.items.find(b => b.kind === 'drum' && !b.del), text: u.items.find(b => b.kind === 'text' && !b.del)})).filter(u => u.drum);
+}
+// 왼쪽 끝 숫자(원래 마디 번호) 지우기
+function killLeftNumbers(c, limitX, sp){
+  const W = c.width, H = c.height, ctx = c.getContext('2d', {willReadFrequently: true}), g = grayOf(ctx, W, H);
+  const {lab, comps} = labelComps(g, W, H);
+  const kill = comps.map(cp => cp.maxx < limitX && (cp.maxy - cp.miny) < 2.5*sp);
+  if (kill.some(Boolean)) whiten(ctx, W, H, g, lab, kill, Math.round(sp*0.2));
+}
+function numberCanvas(W, geo, nums, every){
+  const sp = geo.sp, h = Math.round(2.3*sp), c = document.createElement('canvas'); c.width = W; c.height = h;
+  const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, W, h);
+  x.fillStyle = '#111'; x.font = `bold ${Math.round(1.6*sp)}px "IBM Plex Sans KR", Arial, sans-serif`; x.textBaseline = 'alphabetic';
+  geo.starts.forEach((sx, i) => { if (!every && i > 0) return; x.fillText(String(nums[i]), sx + (i === 0 ? 0 : 0.3*sp), h - 0.4*sp); });
+  return c;
+}
+async function aiFirstNumbers(units, mode, counts){
+  const res = new Array(units.length).fill(null);
+  aiCtl = new AbortController();
+  for (let k = 0; k < units.length; k += mode.max){
+    aiBusy(`AI가 마디 번호를 읽는 중… ${Math.min(k + mode.max, units.length)} / ${units.length}줄`);
+    const chunk = units.slice(k, k + mode.max), imgs = [];
+    for (const u of chunk){
+      let src = u.drum.orig;
+      if (!src){ // 프로젝트에서 불러온 경우: 남은 블록을 이어 붙임
+        const parts = [u.text, u.drum].filter(Boolean).map(b => b.canvas), sc = 1100 / parts[0].width;
+        src = document.createElement('canvas'); src.width = 1100; src.height = Math.round(parts.reduce((a, c) => a + c.height, 0)*sc);
+        let y = 0; const x = src.getContext('2d'); parts.forEach(c => { const h = Math.round(c.height*sc); x.drawImage(c, 0, y, 1100, h); y += h; });
+      }
+      imgs.push(await toPng(src));
+    }
+    const lines = chunk.map((u, j) => `Image ${j+1}: my barline detector found ${counts[k+j]} measures on this line.`).join('\n');
+    const prompt = `These ${imgs.length} images are consecutive lines (systems) of a Korean band drum score, in order. ${lines}
+For each image, give the number of the FIRST measure of that line. Read the small measure number printed at the top-left of the line if there is one. If it is missing or unreadable, infer it from the neighbouring lines and the measure counts (the previous line's first number + its measure count), keeping repeats or jumps that the printed numbers show.
+Also give your own count of measures on that line (count barlines on the drum staff).
+Reply with JSON only: {"lines":[{"image":1,"first":20,"printed":true,"measures":4}]}`;
+    const r = await askAI(mode, prompt, imgs, aiCtl.signal);
+    (r && r.lines || []).forEach(L => { const j = (+L.image) - 1; if (j >= 0 && j < chunk.length && L.first !== null && L.first !== '' && L.first !== undefined && Number.isFinite(+L.first)) res[k + j] = {first: Math.round(+L.first), printed: !!L.printed, measures: +L.measures || null}; });
+  }
+  return res;
+}
+async function renumber(useAI){
+  $('dlgNum').close();
+  const every = $('numEvery').checked, start = Math.max(0, parseInt($('numStart').value, 10) || 1);
+  const units = unitsWithDrum();
+  if (!units.length){ toast('드럼 줄이 없어요.'); return; }
+  const geos = units.map(u => drumGeom(u.drum.canvas));
+  const counts = geos.map(g => g ? g.starts.length : 1);
+  let firsts = null;
+  if (useAI){
+    const mode = await needMode(); if (!mode) return;
+    try { firsts = await aiFirstNumbers(units, mode, counts); aiBusy(null); }
+    catch (e){ aiBusy(null); const m = aiErr(e); if (m) toast(m); return; }
+  }
+  busy('마디 번호 넣는 중…'); await new Promise(r => setTimeout(r, 20));
+  const snap = snapshot();
+  // 기존 번호 블록 제거
+  blocks = blocks.filter(b => b.kind !== 'num');
+  let next = start, nId = blocks.reduce((m, b) => Math.max(m, b.id), 0) + 1, made = 0, aiUsed = 0;
+  units.forEach((u, k) => {
+    const geo = geos[k];
+    let first = next;
+    if (firsts && firsts[k]){ first = firsts[k].first; aiUsed++; }
+    if (k === 0 && !(firsts && firsts[0])) first = start;
+    const cnt = counts[k];
+    next = first + cnt;
+    if (!geo) return;
+    // 원래 번호(왼쪽 끝 숫자)는 지우고 깔끔한 번호로 바꿈
+    if (u.text){
+      // 되돌리기용 원본을 지키려고 복사본에서 작업
+      const cl = c0 => { const c = document.createElement('canvas'); c.width = c0.width; c.height = c0.height; c.getContext('2d', {willReadFrequently: true}).drawImage(c0, 0, 0); return c; };
+      u.text.canvas = cl(u.text.canvas); killLeftNumbers(u.text.canvas, geo.left + 4.5*geo.sp, geo.sp);
+      if (u.text.src){ u.text.src = cl(u.text.src); killLeftNumbers(u.text.src, geo.left + 4.5*geo.sp, geo.sp); }
+      const sq = squeeze(u.text.canvas, Math.round(geo.sp*0.4), Math.round(geo.sp*0.6));
+      if (sq) u.text.canvas = sq; else u.text.del = true;
+    }
+    const nums = geo.starts.map((_, i) => first + i);
+    const nb = {id: nId++, canvas: numberCanvas(u.drum.canvas.width, geo, nums, every), kind: 'num', unit: u.unit, del: false};
+    blocks.splice(blocks.indexOf(u.drum), 0, nb); made++;
+  });
+  undoStack.push(snap); updUndo();
+  busy(null); layout();
+  toast(`${made}줄에 마디 번호를 넣었어요${useAI ? ` (AI가 읽은 번호 ${aiUsed}줄)` : ''}. 되돌리기로 취소할 수 있어요.`);
+}
+$('numBtn').addEventListener('click', () => $('dlgNum').showModal());
+$('numClose').addEventListener('click', e => { e.preventDefault(); $('dlgNum').close(); });
+$('numAI').addEventListener('click', e => { e.preventDefault(); renumber(true); });
+$('numPlain').addEventListener('click', e => { e.preventDefault(); renumber(false); });
+
+/* ---------- AI 설정 ---------- */
+async function openSettings(needed){
+  const s = await samplePromise;
+  $('aiHere').classList.toggle('hide', !s);
+  $('aiOut').classList.toggle('hide', !!s);
+  const st = desktopApi && !desktopApi.fs ? await desktopApi.install.state().catch(() => 'unavailable') : 'unavailable';
+  $('instBox').classList.toggle('hide', st !== 'available');
+  $('aiNeed').classList.toggle('hide', !needed);
+  $('aiKey').value = LS.get('dro_key'); $('aiModel').value = LS.get('dro_model') || DEFAULT_MODEL;
+  $('dlg').showModal();
+}
+$('aiSave').addEventListener('click', e => { e.preventDefault(); LS.set('dro_key', $('aiKey').value.trim()); LS.set('dro_model', $('aiModel').value.trim()); toast($('aiKey').value.trim() ? 'API 키를 저장했어요.' : 'API 키를 지웠어요.'); refreshAI(); });
+$('aiClose').addEventListener('click', e => { e.preventDefault(); $('dlg').close(); });
+async function refreshAI(){
+  const m = await aiMode();
+  $('aiState').textContent = m ? (m.kind === 'claude' ? 'AI: Claude 로그인됨' : 'AI: API 키 사용') : 'AI: 로그인 필요';
+}
+/* ---------- Claude 데스크톱 앱으로 설치 ---------- */
+let desktopApi = null;
+function drawAppIcon(){
+  const c = document.createElement('canvas'); c.width = c.height = 256; const x = c.getContext('2d');
+  x.fillStyle = '#16181d'; x.beginPath(); x.roundRect ? x.roundRect(10, 10, 236, 236, 50) : x.rect(10, 10, 236, 236); x.fill();
+  x.strokeStyle = '#787c86'; x.lineWidth = 3; for (let i = 0; i < 5; i++){ x.beginPath(); x.moveTo(38, 58 + i*8.5); x.lineTo(218, 58 + i*8.5); x.stroke(); }
+  x.strokeStyle = '#d2362b'; x.lineWidth = 9; x.lineCap = 'round'; x.beginPath(); x.moveTo(36, 100); x.lineTo(220, 50); x.stroke();
+  x.strokeStyle = '#f0f0ec'; x.lineWidth = 3; for (let i = 0; i < 5; i++){ x.beginPath(); x.moveTo(38, 140 + i*11.5); x.lineTo(218, 140 + i*11.5); x.stroke(); }
+  x.strokeStyle = '#fff'; x.fillStyle = '#fff'; x.lineWidth = 4; x.lineCap = 'butt';
+  [62, 105, 147, 190].forEach((cx, i) => { const cy = 130; x.beginPath(); x.moveTo(cx-7, cy-7); x.lineTo(cx+7, cy+7); x.moveTo(cx-7, cy+7); x.lineTo(cx+7, cy-7); x.moveTo(cx+7, cy); x.lineTo(cx+7, cy-38); x.stroke();
+    x.beginPath(); x.ellipse(cx, i % 2 ? 163 : 186, 9.5, 7.5, 0, 0, 7); x.fill(); });
+  return c.toDataURL('image/png');
+}
+async function setupDesktop(){
+  try {
+    if (!(window.claude && claude.use)) return;
+    desktopApi = await claude.use('desktop');
+    if (!desktopApi) return;
+    if (desktopApi.app && desktopApi.app.dock){ desktopApi.app.dock.setIcon(drawAppIcon()).catch(() => {}); return; }   // 이미 설치된 앱 창
+    const st = await desktopApi.install.state().catch(() => 'unavailable');
+    $('instBtn').classList.toggle('hide', st !== 'available');
+  } catch(e){}
+}
+async function installApp(){
+  try {
+    const r = await desktopApi.install.request();
+    if (r === 'installed') toast('앱 설치를 시작했어요. 독(작업 표시줄)에서 열 수 있어요.');
+    else if (r === 'failed') toast('앱 설치에 실패했어요.');
+  } catch(e){ toast('앱 설치를 할 수 없어요: ' + (e.message || e)); }
+}
+$('instBtn').addEventListener('click', installApp);
+$('instBtn2').addEventListener('click', installApp);
+setupDesktop();
+refreshAI();
+$('aiBtn').addEventListener('click', () => openSettings(false));
+$('aiRoles').addEventListener('click', () => aiRoles());
+$('aiClean').addEventListener('click', aiClean);
+$('stopAI').addEventListener('click', () => aiCtl && aiCtl.abort());
+
+/* ---------- 펼친 버전 (v1.9): 도돌이표·1·2번 괄호를 연주 순서대로 펼치기 ---------- */
+let view = 'repeat';        // 'repeat' | 'unroll'
+let struct = null;          // {repeats:[{start,end}], endings:[{n,start,end}], by:'auto'|'ai'|'user'}
+let unrCache = null;
+// 드럼 블록의 오선·세로줄(겹세로줄·도돌이표 포함) 정밀 분석
+function geo2(c){
+  const W = c.width, H = c.height, g = grayOf(c.getContext('2d', {willReadFrequently: true}), W, H);
+  const st = detectStaves(g, W, H);
+  if (!st.length) return null;
+  const s = st.reduce((a, b) => (b.right - b.left) > (a.right - a.left) ? b : a);
+  const t = Math.round(s.top), bt = Math.round(s.bot), n = bt - t + 1, sp = s.sp;
+  const dk = (x, y) => x >= 0 && x < W && y >= 0 && y < H && g[y*W + x] < 200;
+  const cols = [];
+  const ua = Math.round(t - 1.6*sp), ub = Math.round(t - 0.4*sp), da = Math.round(bt + 0.4*sp), db = Math.round(bt + 1.6*sp);
+  for (let x = s.left; x <= Math.min(W - 1, s.right + 2); x++){
+    let cov = 0; for (let y = t; y <= bt; y++) if (dk(x, y)) cov++;
+    if (cov < 0.96*n) continue;
+    let ea = 0, eb = 0; for (let y = ua; y <= ub; y++) if (dk(x, y)) ea++; for (let y = da; y <= db; y++) if (dk(x, y)) eb++;
+    const lim = 0.6*(ub - ua + 1);
+    if (ea < lim && eb < lim) cols.push(x);   // 기둥(음표 기둥)은 오선 밖으로 나가므로 제외
+  }
+  const strokes = [];
+  for (const x of cols){ const L = strokes[strokes.length-1]; if (L && x - L.b <= 1) L.b = x; else strokes.push({a: x, b: x}); }
+  const groups = [];
+  for (const k of strokes){ const G = groups[groups.length-1]; if (G && k.a - G.x1 < 1.0*sp){ G.x1 = k.b; G.st.push(k); } else groups.push({x0: k.a, x1: k.b, st: [k]}); }
+  const dotAt = (xa, xb) => [t + 1.5*sp, t + 2.5*sp].every(yc => { for (let y = Math.round(yc - 0.2*sp); y <= Math.round(yc + 0.2*sp); y++) for (let x = Math.round(xa); x <= Math.round(xb); x++) if (dk(x, y)) return true; return false; });
+  for (const G of groups){
+    G.thick = G.st.some(k => k.b - k.a + 1 > 0.28*sp);
+    G.repeatEnd = G.thick && dotAt(G.x0 - 0.9*sp, G.x0 - 0.12*sp);
+    G.repeatStart = G.thick && dotAt(G.x1 + 0.12*sp, G.x1 + 0.9*sp);
+  }
+  let bounds = groups.filter(G => G.x0 > s.left + 1.0*sp);
+  let startMarker = null;
+  if (bounds.length && bounds[0].repeatStart && !bounds[0].repeatEnd && bounds[0].x0 < s.left + 7*sp){ startMarker = bounds[0]; startMarker.marker = true; bounds = bounds.slice(1); }
+  if (!bounds.length || bounds[bounds.length-1].x1 < s.right - 1.0*sp) bounds.push({x0: s.right, x1: s.right, st: [], implicit: true});
+  const starts = bounds.map((B, i) => i === 0 ? s.left : bounds[i-1].x1 + 1 + (bounds[i-1].repeatStart ? Math.round(0.9*sp) : 0));
+  return {sp, left: s.left, right: s.right, top: s.top, bot: s.bot, groups, bounds, startMarker, count: bounds.length, starts, W, H};
+}
+// 줄(unit) 단위 정보: 마디 수·첫 마디 번호
+function measureUnits(){
+  const out = [], seen = new Map();
+  for (const b of blocks){
+    if (b.del) continue;
+    let u = seen.get(b.unit); if (!u){ u = {unit: b.unit, items: []}; seen.set(b.unit, u); out.push(u); }
+    u.items.push(b);
+  }
+  let next = 1;
+  for (const u of out){
+    u.drums = u.items.filter(b => b.kind === 'drum');
+    u.text = u.items.find(b => b.kind === 'text');
+    u.geo = u.drums.length ? geo2(u.drums[0].canvas) : null;
+    u.count = u.geo ? u.geo.count : (u.text && u.text.vmeas) || 0;
+    if (u.count){ u.first = next; u.last = next + u.count - 1; next += u.count; }
+  }
+  return out;
+}
+function pairStructure(first, starts, ends, endings){
+  const S = [...new Set(starts)].sort((a, b) => a - b), E = [...new Set(ends)].sort((a, b) => a - b), repeats = [];
+  for (const e of E){ const c = S.filter(x => x <= e && !repeats.some(r => r.start === x)); repeats.push({start: c.length ? c[c.length-1] : first, end: e}); }
+  const byN = {};
+  for (const e of endings){ const o = byN[e.n]; byN[e.n] = o ? {n: e.n, start: Math.min(o.start, e.start), end: Math.max(o.end, e.end)} : {...e}; }
+  const ens = Object.values(byN).sort((a, b) => a.n - b.n);
+  for (const e of ens){ const r = repeats.find(r => e.start >= r.start && e.start <= r.end + 1); if (r && e.n === 1) e.end = Math.max(e.end, r.end); }
+  return {repeats, endings: ens};
+}
+function autoStruct(U){
+  const starts = [], ends = [];
+  for (const u of U){
+    if (!u.count || !u.geo) continue;
+    if (u.geo.startMarker) starts.push(u.first);
+    u.geo.bounds.forEach((B, i) => { if (B.repeatEnd) ends.push(u.first + i); if (B.repeatStart && i < u.count - 1) starts.push(u.first + i + 1); });
+  }
+  const mu = U.filter(u => u.count);
+  return Object.assign(pairStructure(mu.length ? mu[0].first : 1, starts, ends, []), {by: 'auto'});
+}
+function playOrder(mu, S){
+  const N = mu[mu.length-1].last, reps = (S.repeats || []).filter(r => r.end >= r.start), ends = (S.endings || []).filter(e => e.end >= e.start);
+  const seq = []; let m = mu[0].first, pass = 1, cur = null, guard = 0; const used = new Set();
+  while (m <= N && guard++ < 20000){
+    const e = ends.find(e => m >= e.start && m <= e.end);
+    if (e && cur && pass === 2 && e.n === 1){ m = e.end + 1; pass = 1; cur = null; continue; }
+    const r = reps.find(r => m >= r.start && m <= r.end);
+    if (r && cur !== r && !used.has(r)){ cur = r; pass = 1; }
+    seq.push({m, pass: cur ? pass : 0});
+    if (cur && m === cur.end && !used.has(cur)){ used.add(cur); pass = 2; m = cur.start; continue; }
+    if (cur && m >= cur.end && pass === 2){ cur = null; pass = 1; }
+    m++;
+  }
+  return seq;
+}
+function cloneCanvas(c0){ const c = document.createElement('canvas'); c.width = c0.width; c.height = c0.height; c.getContext('2d').drawImage(c0, 0, 0); return c; }
+// 가로로 [xa, xb) 만 남기고, 줄 머리(dx 위치)로 당겨 옴
+function sliceX(c0, xa, xb, dx){
+  const c = document.createElement('canvas'); c.width = c0.width; c.height = c0.height;
+  const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height);
+  x.drawImage(c0, xa, 0, xb - xa, c0.height, dx, 0, xb - xa, c0.height);
+  return c;
+}
+// 드럼 블록에서 도돌이표(:|, |:) 지우고 보통 세로줄로
+function unrepeat(c, addStartLine){
+  const G = geo2(c); if (!G) return c;
+  const x = c.getContext('2d'), sp = G.sp, lw = Math.max(1, Math.round(sp*0.14));
+  const line = (x0, x1) => { for (let k = 0; k < 5; k++){ const y = G.top + k*sp; x.fillRect(x0, Math.round(y - lw/2), x1 - x0, lw); } };
+  x.fillStyle = '#000';
+  if (addStartLine) x.fillRect(G.left, Math.round(G.top), lw, Math.round(G.bot - G.top) + 1);
+  for (const B of G.groups){
+    if (!B.repeatStart && !B.repeatEnd) continue;
+    const L = Math.round(B.repeatEnd ? B.x0 - 0.95*sp : B.x0 - 0.2*sp), R = Math.round(B.repeatStart ? B.x1 + 0.95*sp : B.x1 + 0.2*sp);
+    x.fillStyle = '#fff'; x.fillRect(L, Math.round(G.top - 0.3*sp), R - L, Math.round(G.bot - G.top + 0.6*sp));
+    x.fillStyle = '#000'; line(L, Math.min(R, G.right + 1));
+    if (!B.marker) x.fillRect(Math.round((B.x0 + B.x1) / 2), Math.round(G.top), lw, Math.round(G.bot - G.top) + 1);
+  }
+  return c;
+}
+function buildUnrolled(){
+  const U = measureUnits(), mu = U.filter(u => u.count);
+  if (!struct) struct = autoStruct(U);
+  if (!mu.length) return blocks.filter(b => !b.del);
+  const seq = playOrder(mu, struct), out = [];
+  const unitOf = m => mu.find(u => m >= u.first && m <= u.last);
+  let seg = 0, nid = 0;
+  const flushBefore = u => { // 이 줄 앞의 제목·꼬리말 같은 블록은 처음 지날 때 한 번만
+    const i = U.indexOf(u);
+    for (let j = 0; j < i; j++) if (!U[j].count && !U[j].out){ U[j].out = true; U[j].items.forEach(b => out.push(Object.assign({}, b, {canvas: cloneCanvas(b.canvas), unit: 'h' + j, id: 'u' + nid++}))); }
+  };
+  for (let i = 0; i < seq.length;){
+    const u = unitOf(seq[i].m); if (!u){ i++; continue; }
+    let j = i; while (j + 1 < seq.length && seq[j+1].m === seq[j].m + 1 && seq[j+1].pass === seq[i].pass && seq[j+1].m <= u.last) j++;
+    flushBefore(u);
+    const from = seq[i].m, to = seq[j].m, pass = seq[i].pass, full = from === u.first && to === u.last;
+    const drumsSel = u.drums.length > 1 && pass ? [pass === 2 ? u.drums[u.drums.length-1] : u.drums[0]] : u.drums;
+    let xa = 0, xb = 0, dx = 0;
+    if (!full && u.geo){
+      const G = u.geo; xa = G.starts[from - u.first]; xb = to === u.last ? G.W : G.bounds[to - u.first].x1 + 2; dx = from === u.first ? xa : G.left + 2;
+    }
+    const key = 's' + seg++;
+    for (const b of u.items){
+      if (b.kind === 'drum' && !drumsSel.includes(b)) continue;
+      let c = (!full && u.geo) ? sliceX(b.canvas, xa, xb, dx) : cloneCanvas(b.canvas);
+      if (b.kind === 'drum') c = unrepeat(c, !full && from !== u.first);
+      out.push(Object.assign({}, b, {canvas: c, unit: key, id: 'u' + nid++, derived: true}));
+    }
+    i = j + 1;
+  }
+  U.forEach((u, j) => { if (!u.count && !u.out){ u.items.forEach(b => out.push(Object.assign({}, b, {canvas: cloneCanvas(b.canvas), unit: 'h' + j, id: 'u' + nid++}))); } });
+  return out;
+}
+function setView(v){
+  if (v === 'unroll'){
+    busy('연주 순서대로 펼치는 중…');
+    try { unrCache = buildUnrolled(); } catch (e){ console.error(e); busy(null); toast('펼치지 못했어요: ' + (e.message || e)); return; }
+    busy(null);
+    if (!struct.repeats.length && !struct.endings.length) toast('도돌이표를 찾지 못했어요. [도돌이 구조]에서 직접 넣을 수 있어요.');
+  }
+  view = v;
+  $('viewRep').classList.toggle('on', v === 'repeat'); $('viewUnr').classList.toggle('on', v === 'unroll');
+  $('viewRep').setAttribute('aria-pressed', v === 'repeat'); $('viewUnr').setAttribute('aria-pressed', v === 'unroll');
+  ['aiClean', 'numBtn', 'modeErase', 'undo'].forEach(id => { $(id).classList.toggle('hide', v === 'unroll'); });
+  $('unrNote').classList.toggle('hide', v !== 'unroll');
+  $('editNote').classList.toggle('hide', v === 'unroll');
+  if (v === 'unroll' && eraseMode) $('modeErase').click();
+  layout();
+}
+async function openUnroll(){
+  if (!struct){ struct = autoStruct(measureUnits()); }
+  // Claude에 로그인돼 있고 도돌이표가 보이는데 괄호(1·2번) 정보가 없으면 AI가 한 번 읽어 봄
+  if (struct.by === 'auto' && struct.repeats.length && !struct.endings.length){
+    const m = await aiMode(); if (m && m.kind === 'claude') await aiStruct(true);
+  }
+  setView('unroll');
+}
+// 도돌이 구조 대화상자
+function structRow(list, i, isEnd){
+  const r = list[i], d = document.createElement('div'); d.className = 'srow';
+  const num = (v, set, w) => { const e = document.createElement('input'); e.type = 'number'; e.min = 1; e.inputMode = 'numeric'; e.value = v; e.style.width = (w || 72) + 'px'; e.addEventListener('change', () => { set(parseInt(e.value, 10) || 1); struct.by = 'user'; }); return e; };
+  if (isEnd){ d.append(num(r.n, v => r.n = v, 56), '번 괄호 ', num(r.start, v => r.start = v), ' ~ ', num(r.end, v => r.end = v), ' 마디'); }
+  else d.append(num(r.start, v => r.start = v), ' ~ ', num(r.end, v => r.end = v), ' 마디 반복');
+  const x = document.createElement('button'); x.type = 'button'; x.textContent = '삭제'; x.addEventListener('click', () => { list.splice(i, 1); struct.by = 'user'; drawStruct(); });
+  d.append(x); return d;
+}
+function drawStruct(){
+  const U = measureUnits(), mu = U.filter(u => u.count);
+  if (!struct) struct = autoStruct(U);
+  const R = $('stReps'), E = $('stEnds'); R.innerHTML = ''; E.innerHTML = '';
+  struct.repeats.forEach((_, i) => R.append(structRow(struct.repeats, i, false)));
+  struct.endings.forEach((_, i) => E.append(structRow(struct.endings, i, true)));
+  if (!struct.repeats.length) R.textContent = '없음';
+  if (!struct.endings.length) E.textContent = '없음';
+  $('stLines').textContent = mu.length ? '줄별 마디: ' + mu.map(u => u.first + (u.count > 1 ? '–' + u.last : '')).join(' · ') + (U.some(u => u.drums.length > 1) ? ' (드럼이 2줄인 곳은 위 줄=1번째, 아래 줄=2번째)' : '') : '드럼 줄을 찾지 못했어요.';
+  $('stBy').textContent = {auto: '앱이 악보에서 찾은 값', ai: 'AI가 읽은 값', user: '직접 고친 값'}[struct.by] || '';
+}
+async function aiStruct(silent){
+  const mode = await needMode(); if (!mode) return;
+  const U = measureUnits(), mu = U.filter(u => u.count);
+  if (!mu.length) return;
+  aiCtl = new AbortController();
+  try {
+    const starts = [], ends = [], endings = [];
+    const byPage = new Map();
+    for (const u of mu){
+      const ref = u.drums[0] || u.text; if (!ref || !ref.dpage && !ref.page) continue;
+      const pn = ref.dpage || ref.page, y = ref.dsy != null ? ref.dsy : ref.sy;
+      if (y == null) continue;
+      if (!byPage.has(pn)) byPage.set(pn, []); byPage.get(pn).push({u, y});
+    }
+    const pnums = [...byPage.keys()].sort((a, b) => a - b);
+    for (let k = 0; k < pnums.length; k += mode.max){
+      aiBusy(`AI가 도돌이표·1·2번 괄호를 읽는 중… ${Math.min(k + mode.max, pnums.length)} / ${pnums.length}쪽`);
+      const imgs = [];
+      for (const pn of pnums.slice(k, k + mode.max)){
+        const p = pages[pn - 1], sc = 1100 / p.W, L = 70, c = document.createElement('canvas'); c.width = L + 1100; c.height = Math.round(p.H*sc);
+        const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(p.canvas, L, 0, 1100, c.height);
+        for (const {u, y} of byPage.get(pn)){
+          const Y = y*sc; x.fillStyle = '#1f5fbf'; x.fillRect(2, Y - 2, L - 6, 22);
+          x.fillStyle = '#fff'; x.font = 'bold 15px sans-serif'; x.textBaseline = 'top'; x.fillText('[' + u.first + ']', 6, Y + 1);
+        }
+        imgs.push(await toPng(c));
+      }
+      const prompt = `These ${imgs.length} images are consecutive pages of a Korean band drum score. A blue tag like [35] at the left of each line shows the number of the FIRST measure of that line in the app's own counting; count measures on from there (use the drum staff barlines). Always answer with THIS numbering, even if printed numbers differ.
+Find: start-repeat signs (|: thick line + two dots on the right), end-repeat signs (:| two dots + thick line), and 1st/2nd ending brackets (a horizontal bracket with "1." or "2." above the staff) with the measures each bracket covers (an ending can continue over several lines).
+Reply with JSON only: {"repeatStarts":[35],"repeatEnds":[69],"endings":[{"n":1,"start":52,"end":69},{"n":2,"start":70,"end":70}],"jumps":"D.S./D.C./Coda/Fine if any, else empty"}`;
+      const r = await askAI(mode, prompt, imgs, aiCtl.signal) || {};
+      (r.repeatStarts || []).forEach(v => Number.isFinite(+v) && starts.push(+v));
+      (r.repeatEnds || []).forEach(v => Number.isFinite(+v) && ends.push(+v));
+      (r.endings || []).forEach(e => { if (Number.isFinite(+e.n) && Number.isFinite(+e.start)) endings.push({n: +e.n, start: +e.start, end: Number.isFinite(+e.end) ? +e.end : +e.start}); });
+      if (r.jumps && String(r.jumps).trim() && !silent) toast('AI 메모: ' + String(r.jumps).slice(0, 120) + ' (D.S.·Coda는 아직 자동으로 펼치지 않아요)', 9000);
+    }
+    aiBusy(null);
+    const ai = pairStructure(mu[0].first, starts, ends, endings);
+    if (ai.repeats.length || ai.endings.length){ struct = Object.assign(ai, {by: 'ai'}); if (!silent) toast('AI가 도돌이 구조를 읽었어요.'); }
+    else if (!silent) toast('AI도 도돌이표를 찾지 못했어요.');
+  } catch (e){ aiBusy(null); const m = aiErr(e); if (m && !silent) toast(m); }
+}
+$('viewRep').addEventListener('click', () => setView('repeat'));
+$('viewUnr').addEventListener('click', () => openUnroll());
+$('structBtn').addEventListener('click', () => { drawStruct(); $('dlgStruct').showModal(); });
+$('stAddRep').addEventListener('click', () => { if (!struct) struct = autoStruct(measureUnits()); struct.repeats.push({start: 1, end: 1}); struct.by = 'user'; drawStruct(); });
+$('stAddEnd').addEventListener('click', () => { if (!struct) struct = autoStruct(measureUnits()); struct.endings.push({n: struct.endings.length + 1, start: 1, end: 1}); struct.by = 'user'; drawStruct(); });
+$('stAuto').addEventListener('click', () => { struct = autoStruct(measureUnits()); drawStruct(); });
+$('stAI').addEventListener('click', async () => { $('dlgStruct').close(); await aiStruct(false); drawStruct(); $('dlgStruct').showModal(); });
+$('stApply').addEventListener('click', e => { e.preventDefault(); $('dlgStruct').close(); setView('unroll'); });
+$('stClose').addEventListener('click', e => { e.preventDefault(); $('dlgStruct').close(); if (view === 'unroll') setView('unroll'); });
+
+/* ---------- 저장 ---------- */
+function toJpeg(c){ return new Promise(res => c.toBlob(b => b.arrayBuffer().then(res), 'image/jpeg', 0.92)); }
+async function savePdf(){
+  if (!laid.length){ toast('남은 블록이 없어요.'); return; }
+  if (!window.PDFLib){ toast('PDF 저장 도구를 불러오지 못했어요. 인터넷 연결을 확인해 주세요.'); return; }
+  busy('PDF 만드는 중…');
+  try {
+    const doc = await PDFLib.PDFDocument.create();
+    for (const pg of laid){
+      const page = doc.addPage([A4W, A4H]);
+      for (const {b, y, h} of pg){
+        const img = await doc.embedJpg(await toJpeg(b.canvas));
+        page.drawImage(img, {x: 0, y: A4H - y - h, width: A4W, height: h});
+      }
+    }
+    const bytes = await doc.save();
+    busy(null);
+    const name = `${fileName}_드럼만${view === 'unroll' ? '_펼침' : ''}.pdf`;
+    if (downloads){
+      try { await downloads.save({filename: name, data: new Blob([bytes], {type:'application/pdf'})}); toast('저장했어요.'); }
+      catch (e){ if (e && e.code !== 'declined') toast('저장하지 못했어요: ' + (e.message || e.code)); }
+    } else {
+      const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([bytes], {type:'application/pdf'})); a.download = name;
+      document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+    }
+  } catch (e){ console.error(e); busy(null); toast('PDF를 만들지 못했어요: ' + (e && e.message || e)); }
+}
+
+/* ---------- 이벤트 ---------- */
+$('file').addEventListener('change', e => openFile(e.target.files[0]));
+const drop = $('drop');
+drop.addEventListener('dragover', e => { e.preventDefault(); drop.classList.add('over'); });
+drop.addEventListener('dragleave', () => drop.classList.remove('over'));
+drop.addEventListener('drop', e => { e.preventDefault(); e.stopPropagation(); drop.classList.remove('over'); openFile(e.dataTransfer.files[0]); });
+drop.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); $('file').click(); } });
+$('build').addEventListener('click', build);
+$('verBtn').addEventListener('click', () => $('dlgVer').showModal());
+$('bigView').addEventListener('click', () => { const t = $('thumbs'); t.classList.toggle('big'); $('bigView').textContent = t.classList.contains('big') ? '작게 보기' : '크게 보기'; drawThumbs(); });
+['optNums','optChords','optLyrics','lyricsBelow','keepTitle','dropFoot','aiAuto'].forEach(k => {
+  const v = LS.get('dro_' + k); if (v) $(k).checked = v === '1';
+  $(k).addEventListener('change', () => LS.set('dro_' + k, $(k).checked ? '1' : '0'));
+});
+function resetAll(keepFileInputs){
+  if (aiCtl) aiCtl.abort();
+  pages.forEach(p => { p.canvas.width = p.canvas.height = 0; });
+  blocks.forEach(b => { b.canvas.width = b.canvas.height = 0; if (b.src) b.src.width = b.src.height = 0; });
+  pages = []; blocks = []; laid = []; undoStack = []; updUndo();
+  struct = null; unrCache = null; if (view !== 'repeat') setView('repeat');
+  eraseMode = false; $('modeErase').classList.remove('on'); $('modeErase').textContent = '지우개';
+  $('thumbs').innerHTML = ''; $('pages').innerHTML = ''; $('file').value = ''; $('file2').value = '';
+  fileName = 'score'; origBytes = null; if (!keepFileInputs) show(1);
+}
+function askReset(){ if (!pages.length){ resetAll(); return; } $('dlgReset').showModal(); }
+$('restart').addEventListener('click', askReset);
+$('newPdf').addEventListener('click', askReset);
+$('resetNo').addEventListener('click', e => { e.preventDefault(); $('dlgReset').close(); });
+// 확인하면 바로 파일 고르기 창까지 열어 줌
+let pendingFile = null;
+$('resetYes').addEventListener('click', e => { e.preventDefault(); $('dlgReset').close(); resetAll(); if (pendingFile){ const f = pendingFile; pendingFile = null; openFile(f); } else $('file2').click(); });
+$('dlgReset').addEventListener('close', () => { setTimeout(() => { pendingFile = null; }, 0); });
+$('file2').addEventListener('change', e => openFile(e.target.files[0]));
+// 작업 중에도 화면 아무 데나 PDF를 끌어다 놓으면 새로 시작
+document.addEventListener('dragover', e => { if (pages.length) e.preventDefault(); });
+document.addEventListener('drop', e => {
+  if (!pages.length || e.target.closest('#drop')) return;
+  e.preventDefault(); const f = e.dataTransfer.files[0];
+  if (f && /(pdf|json)$/i.test(f.name || f.type)){ pendingFile = f; $('dlgReset').showModal(); }
+});
+$('back').addEventListener('click', () => { drawThumbs(); show(2); });
+$('modeErase').addEventListener('click', () => { eraseMode = !eraseMode; $('modeErase').classList.toggle('on', eraseMode); $('modeErase').textContent = eraseMode ? '지우개 끄기' : '지우개'; $('pages').classList.toggle('erase', eraseMode); });
+$('undo').addEventListener('click', undo);
+$('gap').addEventListener('input', layout);
+$('margin').addEventListener('input', layout);
+$('save').addEventListener('click', savePdf);
+$('saveProj').addEventListener('click', saveProject);
+$('openProj').addEventListener('click', () => $('file3').click());
+$('file3').addEventListener('change', e => { const f = e.target.files[0]; e.target.value = ''; if (f) openProject(f); });
+document.addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && e.key === 'z' && !$('v3').classList.contains('hide')){ e.preventDefault(); undo(); } });
+// 웹(https)에서 열었을 때만 오프라인용 서비스워커 등록 → 앱으로 설치 가능
+try { if ('serviceWorker' in navigator && location.protocol === 'https:' && !/claude\.ai|claudeusercontent/.test(location.host)) navigator.serviceWorker.register('../sw.js', {scope: '../'}).catch(() => {}); } catch(e){}
+// 설치한 앱에서 PDF를 '이 앱으로 열기' 했을 때
+try { if ('launchQueue' in window) window.launchQueue.setConsumer(async lp => { if (lp.files && lp.files.length) openFile(await lp.files[0].getFile()); }); } catch(e){}
+window.__app = {labelComps, drumGeom, inkBands, lyricLike, lyricBoundaryFree, openFile, build, get pages(){ return pages; }, get blocks(){ return blocks; }, get laid(){ return laid; }, savePdf};
+}
+</script>
+</body>
+</html>
