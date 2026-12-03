@@ -213,7 +213,12 @@ function detectStaves(R, pageNo) {
       else if (st >= 0 && ++gap > 3) { if (last - st > best[1] - best[0]) best = [st, last]; st = -1; gap = 0; }
     }
     if (st >= 0 && last - st > best[1] - best[0]) best = [st, last];
-    if (best[1] - best[0] > 0.3 * gw && y1 - y0 < 4 * K) lines.push({ y: (y0 + y1 + 1) / 2 / K, x0: best[0] / K, x1: (best[1] + 1) / K });
+    if (best[1] - best[0] > 0.3 * gw && y1 - y0 < 4 * K) {
+      // 선의 정확한 높이: 진하기로 가중한 중심 (도돌이표를 지우고 오선을 다시 그릴 때 어긋나지 않게)
+      let sw = 0, sy = 0;
+      for (let x = best[0] + 5; x < best[1] - 5; x += 7) for (let y = y0 - 1; y <= y1 + 1; y++) { const w = 255 - R.gray[y * gw + x]; if (w > 0) { sw += w; sy += w * (y + 0.5); } }
+      lines.push({ y: sw ? sy / sw / K : (y0 + y1 + 1) / 2 / K, x0: best[0] / K, x1: (best[1] + 1) / K });
+    }
     i = j + 1;
   }
   const staves = [];
@@ -520,9 +525,25 @@ function buildBlocks(pages, all, struct, mode, opt) {
       items.push({ k: 'clip', pg: s.page, a, b, xa, xb, y, dx });
       const x0 = staves[0].x0;
       if (xa === 0) {
-        items.push({ k: 'white', x0: B.bracketL, y0: a + off - 1.2, x1: x0 + 3.25, y1: b + off + 0.3 });
-        for (const st of staves) for (const ly of st.lines) items.push({ k: 'line', x0: st.x0, y0: ly + off, x1: st.x0 + 3.6, y1: ly + off, w: 0.66 });
-        items.push({ k: 'line', x0: x0 + 0.3, y0: staves[0].top + off, x1: x0 + 0.3, y1: staves[staves.length - 1].bottom + off, w: 0.66 });
+        // 줄 머리 정리: 노래 줄과 잇던 세로줄·묶음 괄호(끝 갈고리 포함)를 모두 지우고 오선 시작선만 다시 그림
+        const L = Math.max(Math.min(B.bracketL, x0 - 3.2), x0 - 4.6), sT = staves[0].top, sB = staves[staves.length - 1].bottom;
+        // 원본 오선 시작선이 괄호보다 오른쪽(x0+2.6 이후)에 따로 있으면 그 선은 살리고 새로 그리지 않음
+        let keepX = null;
+        { const R = P.R, y0p = Math.round(staves[0].top * K), y1p = Math.round(staves[0].bottom * K), n = y1p - y0p + 1;
+          for (let cx = Math.round((x0 + 7) * K); cx >= Math.round((x0 + 2.6) * K); cx--) {
+            let c = 0; for (let y = y0p; y <= y1p; y++) if (R.gray[y * R.gw + cx] < LINE) c++;
+            if (c >= 0.95 * n) keepX = cx / K; else if (keepX != null) break;
+          } }
+        const innerR = keepX != null ? keepX - 0.5 : x0 + 3.25;
+        items.push({ k: 'white', x0: L, y0: a + off - 1.2, x1: x0 + 6, y1: sT + off - 0.35 });          // 오선 위
+        items.push({ k: 'white', x0: L, y0: sT + off - 1.0, x1: x0 - 0.3, y1: sB + off + 1.0 });       // 오선 왼쪽
+        items.push({ k: 'white', x0: L, y0: sB + off + 0.35, x1: x0 + 6, y1: Math.min(b + off + 0.3, sB + off + 3.2) }); // 오선 아래 갈고리
+        items.push({ k: 'white', x0: L, y0: sB + off + 0.35, x1: x0 + 3.5, y1: b + off + 0.3 });   // 아래로 이어지던 괄호·세로줄
+        for (let i = 0; i + 1 < staves.length; i++) items.push({ k: 'white', x0: L, y0: staves[i].bottom + off + 0.35, x1: x0 + 6, y1: staves[i + 1].top + off - 0.35 });
+        items.push({ k: 'white', x0: x0 - 0.3, y0: sT + off - 1.0, x1: innerR, y1: sB + off + 1.0 });
+        if (keepX == null) for (const st of staves) for (const ly of st.lines) items.push({ k: 'line', x0: st.x0, y0: ly + off, x1: st.x0 + 3.6, y1: ly + off, w: 0.66 });
+        const lx = keepX != null ? keepX + 0.33 : x0 + 0.3;
+        items.push({ k: 'line', x0: lx, y0: staves[0].top + off, x1: lx, y1: staves[staves.length - 1].bottom + off, w: 0.66 });
       } else {
         for (const st of staves) items.push({ k: 'line', x0: xa + dx, y0: st.top + off, x1: xa + dx, y1: st.bottom + off, w: 0.66 });
       }
@@ -530,8 +551,11 @@ function buildBlocks(pages, all, struct, mode, opt) {
         if (!(g.repeatStart || g.repeatEnd) || g.x0 < xa || g.x1 > xb) continue;
         const L = g.repeatEnd ? g.x0 - 3.6 : g.x0 - 0.4, Rr = g.repeatStart ? g.x1 + 3.6 : g.x1 + 0.4;
         const ddx = dx;
-        items.push({ k: 'white', x0: L + ddx, y0: st.top + off - 0.5, x1: Rr + ddx, y1: st.bottom + off + 0.5 });
-        for (const ly of st.lines) items.push({ k: 'line', x0: L + ddx - 0.2, y0: ly + off, x1: Math.min(Rr, st.x1) + ddx + 0.1, y1: ly + off, w: 0.66 });
+        // 오선 줄은 그대로 두고 줄 사이 칸만 지움 (점·굵은 세로줄이 사라지고 오선은 원본 그대로)
+        const Ls = st.lines;
+        for (let i = 0; i + 1 < Ls.length; i++) items.push({ k: 'white', x0: L + ddx, y0: Ls[i] + off + 0.34, x1: Rr + ddx, y1: Ls[i + 1] + off - 0.34 });
+        items.push({ k: 'white', x0: L + ddx, y0: Ls[0] + off - 0.9, x1: Rr + ddx, y1: Ls[0] + off - 0.34 });
+        items.push({ k: 'white', x0: L + ddx, y0: Ls[4] + off + 0.34, x1: Rr + ddx, y1: Ls[4] + off + 0.9 });
         const atStart = g.x0 < st.x0 + 30 && !g.repeatEnd;
         if (!atStart) { const bx = Math.min(g.x1 - 0.4, st.x1 - 0.35); items.push({ k: 'line', x0: bx + ddx, y0: st.top + off, x1: bx + ddx, y1: st.bottom + off, w: 0.7 }); }
       }
@@ -626,8 +650,16 @@ async function composePdf(srcBytes, pages, all, blocks, mode, opt = {}) {
   const P1 = pages[0], W = P1.W, H = P1.H;
   // header & footer from page 1
   const s0 = P1.systems[0];
-  let hb = s0 ? s0.staves[0].top - 0.5 * s0.staves[0].sh : 0;
-  if (s0) { const xa = 0, xb = W; while (hb > 0 && P1.R.rowInk(hb, xa, xb) > 0) hb -= 1 / K; }
+  // 제목 영역 아랫선: 첫 오선 위로 올라가며 음자리표 끝 같은 잉크를 지나 처음 나오는 1.2pt 이상 빈 줄들의 가운데
+  let hb = 0;
+  if (s0) {
+    let y = s0.staves[0].top - 0.5, run = 0;
+    for (; y > 0; y -= 1 / K) { if (P1.R.rowInk(y, 0, W) === 0) { run += 1 / K; if (run >= 1.2) break; } else run = 0; }
+    while (y > 0 && P1.R.rowInk(y, 0, W) === 0) y -= 1 / K;   // 빈 구간의 위 끝까지
+    hb = Math.max(0, y + 0.6);
+    let y2 = hb; while (P1.R.rowInk(y2, 0, W) === 0 && y2 < s0.staves[0].top) y2 += 1 / K;
+    hb = (hb + y2) / 2;
+  }
   const p1sys = P1.systems[P1.systems.length - 1];
   let fb = H - 40;
   if (p1sys) {
