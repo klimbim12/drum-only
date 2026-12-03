@@ -160,6 +160,7 @@ a{color:inherit}
     </div>
     <div class="gapctl">
       <label for="gap">줄 간격</label><input type="range" id="gap" min="0" max="24" step="1" value="4"><span id="gapV" class="note">4</span>
+      <label><input type="checkbox" id="tight" checked> 빈 공간 줄이기</label>
       <label><input type="checkbox" id="spread"> 페이지에 고르게 펼치기</label>
       <label for="plabel">쪽 번호</label><select id="plabel" style="font:inherit;font-size:16px;min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);padding:0 10px"><option value="bottom">아래 가운데 (1 / 5)</option><option value="top">위 왼쪽 (1/Drums)</option><option value="none">없음</option></select>
       <span class="note" id="remake"></span>
@@ -508,7 +509,13 @@ function buildBlocks(pages, all, struct, mode, opt) {
     if (staves.length && B) {
       const dr = s.staves.filter(x => x.role === 'drums');
       const iFirst = dr.indexOf(staves[0]), iLast = dr.indexOf(staves[staves.length - 1]);
-      const a = iFirst === 0 ? B.top : B.splits[iFirst - 1], b = iLast === dr.length - 1 ? B.bottom : B.splits[iLast];
+      let a = iFirst === 0 ? B.top : B.splits[iFirst - 1], b = iLast === dr.length - 1 ? B.bottom : B.splits[iLast];
+      if (opt.tight) { // 위아래 빈 공간을 잘라냄: 실제 잉크가 있는 곳까지만
+        const R = P.R, xs0 = staves[0].x0 + 4, xs1 = staves[0].x1 + 2;
+        let ya = a; while (ya < staves[0].top - 1 && R.rowInk(ya, xs0, xs1) === 0) ya += 1 / K;
+        let yb = b; while (yb > staves[staves.length - 1].bottom + 1 && R.rowInk(yb, xs0, xs1) === 0) yb -= 1 / K;
+        a = Math.max(a, ya - 1.2); b = Math.min(b, yb + 1.0);
+      }
       const off = y - a;
       items.push({ k: 'clip', pg: s.page, a, b, xa, xb, y, dx });
       const x0 = staves[0].x0;
@@ -528,7 +535,7 @@ function buildBlocks(pages, all, struct, mode, opt) {
         const atStart = g.x0 < st.x0 + 30 && !g.repeatEnd;
         if (!atStart) { const bx = Math.min(g.x1 - 0.4, st.x1 - 0.35); items.push({ k: 'line', x0: bx + ddx, y0: st.top + off, x1: bx + ddx, y1: st.bottom + off, w: 0.7 }); }
       }
-      if (opt.numbers) items.push({ k: 'text', f: 'I', size: 7.7, x: x0 + 3 + (xa ? 0 : 0), y: a + off + 8.5, s: String(mode === 'unroll' ? num : mFrom) });
+      if (opt.numbers) items.push({ k: 'text', f: 'I', size: 7.7, x: x0 + 3, y: opt.tight ? Math.min(a + 8.5, staves[0].top - 3) + off : a + off + 8.5, s: String(mode === 'unroll' ? num : mFrom) });
       if (mode === 'repeat') for (const st of staves) if (st.pass === '1x' && dr.length > 1) items.push({ k: 'text', f: 'R', size: 8.5, x: st.x0 + 9.5, y: st.top + off - 5.4, s: '<1x>' });
       y = b + off;
     } else {
@@ -1010,7 +1017,7 @@ $('back').onclick = () => show('review');
 
 // ---------- make ----------
 async function makeAll() {
-    const opt = { lyrics: $('optLyr').checked, numbers: $('optNum').checked, gap: +$('gap').value, spread: $('spread').checked, pageLabel: $('plabel').value };
+    const opt = { lyrics: $('optLyr').checked, numbers: $('optNum').checked, gap: +$('gap').value, spread: $('spread').checked, tight: $('tight').checked, pageLabel: $('plabel').value };
     const struct = { repeats: st.struct.repeats.filter(r => r.start && r.end), endings: st.struct.endings.filter(e => e.n && e.start && e.end) };
     for (const [mode, th, info] of [['repeat', 'thA', 'infoA'], ['unroll', 'thB', 'infoB']]) {
       const blocks = buildBlocks(st.pages, st.all, struct, mode, opt);
@@ -1035,14 +1042,15 @@ const remake = () => {
   remakeT = setTimeout(async () => {
     $('remake').textContent = '다시 만드는 중…';
     try { await makeAll(); $('remake').textContent = ''; } catch (e) { $('remake').textContent = '다시 만들지 못했어요'; }
-    try { localStorage.setItem('dro2_gap', $('gap').value); localStorage.setItem('dro2_spread', $('spread').checked ? '1' : '0'); localStorage.setItem('dro2_plabel', $('plabel').value); } catch (e) {}
+    try { localStorage.setItem('dro2_gap', $('gap').value); localStorage.setItem('dro2_spread', $('spread').checked ? '1' : '0'); localStorage.setItem('dro2_plabel', $('plabel').value); localStorage.setItem('dro2_tight', $('tight').checked ? '1' : '0'); } catch (e) {}
   }, 350);
 };
 $('gap').addEventListener('input', () => { $('gapV').textContent = $('gap').value; });
 $('gap').addEventListener('change', remake);
 $('spread').addEventListener('change', remake);
+$('tight').addEventListener('change', remake);
 $('plabel').addEventListener('change', remake);
-try { const g = localStorage.getItem('dro2_gap'); if (g != null) { $('gap').value = g; $('gapV').textContent = g; } if (localStorage.getItem('dro2_spread') === '1') $('spread').checked = true; const pl = localStorage.getItem('dro2_plabel'); if (pl) $('plabel').value = pl; } catch (e) {}
+try { const g = localStorage.getItem('dro2_gap'); if (g != null) { $('gap').value = g; $('gapV').textContent = g; } if (localStorage.getItem('dro2_spread') === '1') $('spread').checked = true; const pl = localStorage.getItem('dro2_plabel'); if (pl) $('plabel').value = pl; if (localStorage.getItem('dro2_tight') === '0') $('tight').checked = false; } catch (e) {}
 $('verBtn').onclick = () => $('dlgVer').showModal();
 function alertBox(t) { $('sum').textContent = t; $('sum').className = 'err'; }
 async function thumbs(bytes, host) {
