@@ -1,6 +1,6 @@
 // 드럼 악보만 남기기 — 오프라인 캐시
 // 앱 화면은 새 버전을 먼저 시도(network-first), PDF 도구 같은 외부 라이브러리는 캐시 우선
-const CACHE = 'drum-only-v2.0.3';
+const CACHE = 'drum-only-v2.0.4';
 const SHELL = ['./', './index.html', './v1/index.html', './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png', './icons/icon-32.png', './icons/icon-180.png'];
 const LIBS = [
   'https://cdn.jsdelivr.net/npm/pdfjs-dist@6.2.108/legacy/build/pdf.min.mjs',

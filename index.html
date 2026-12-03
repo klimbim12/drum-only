@@ -90,7 +90,7 @@ a{color:inherit}
 <body>
 <header>
   <svg class="logo" viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="10" fill="#d6401f"/><g stroke="#fff" stroke-width="1.6"><path d="M7 13h26M7 17h26M7 21h26M7 25h26M7 29h26" opacity=".95"/></g><ellipse cx="17" cy="25" rx="3.2" ry="2.3" fill="#fff"/><path d="M20 25V9" stroke="#fff" stroke-width="2"/><path d="M24 10l6 6M30 10l-6 6" stroke="#fff" stroke-width="2"/></svg>
-  <div><h1>드럼 악보만 남기기 <button id="verBtn" class="ver" type="button" title="업데이트 내역">v2.0.3</button></h1><p>노래 보표는 지우고, 가사는 드럼 밑으로</p></div>
+  <div><h1>드럼 악보만 남기기 <button id="verBtn" class="ver" type="button" title="업데이트 내역">v2.0.4</button></h1><p>노래 보표는 지우고, 가사는 드럼 밑으로</p></div>
   <div class="sp"></div>
   <button id="install" hidden>앱으로 설치</button>
 </header>
@@ -173,6 +173,7 @@ a{color:inherit}
 </main>
 <div id="big" role="dialog" aria-label="크게 보기"><img alt=""></div>
 <dialog id="dlgVer"><form method="dialog"><h2 style="margin:0 0 8px;font-size:19px">업데이트 내역</h2><ul>
+<li><b>v2.0.4</b> · 2026.12.03 — PDF를 읽지 못할 때 한 번 더 시도하고, 안 되면 해결 방법을 안내</li>
 <li><b>v2.0.3</b> · 2026.12.03 — 드럼 줄 왼쪽에 남던 세로줄·괄호 조각 제거, 첫 쪽 제목 아래 글자 조각 제거, 펼친 버전 오선 깔끔하게</li>
 <li><b>v2.0.2</b> · 2026.12.03 — 빈 공간 줄이기(기본 켬), 줄 간격·쪽 번호 설정 기억</li>
 <li><b>v2.0.1</b> · 2026.12.03 — 연하게 그려진 오선도 인식(드럼 줄이 지워지던 문제), 사파리에서 PDF 열기, 원본 쪽 표시(1/Drums) 지우고 쪽 번호 고르기</li>
@@ -887,11 +888,21 @@ const pick = e => { const f = e.target.files && e.target.files[0]; if (f && !bus
 $('file').addEventListener('change', pick);
 $('file').addEventListener('input', pick);
 
+// 파일 읽기: 실패하면 FileReader로 한 번 더, 그래도 안 되면 알기 쉬운 안내
+async function readFileBytes(file) {
+  try { return new Uint8Array(await file.arrayBuffer()); }
+  catch (e1) {
+    try { return await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(new Uint8Array(r.result)); r.onerror = () => rej(r.error); r.readAsArrayBuffer(file); }); }
+    catch (e2) {
+      throw new Error('PDF 파일을 읽지 못했어요. 메일·메신저·다운로드 목록에서 바로 끌어온 파일이나 iCloud에만 있고 아직 내려받지 않은 파일은 이럴 수 있어요. 파일을 [다운로드]나 [데스크탑] 폴더에 저장한 뒤 그 파일을 다시 넣어 주세요.');
+    }
+  }
+}
 async function start(file) {
   $('err').textContent = '';
   try {
     st.name = file.name.replace(/\.pdf$/i, '');
-    st.bytes = new Uint8Array(await file.arrayBuffer());
+    st.bytes = await readFileBytes(file);
     prog(0.03, '악보 여는 중…');
     const lib = await loadPdfjs();
     st.doc = await lib.getDocument({ data: st.bytes.slice() }).promise;
